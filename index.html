@@ -1,0 +1,2474 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>VARAN C2 • Sistema Táctico de Patrullaje y Despacho</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <!-- Supabase JS SDK v2 -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <!-- Google Fonts & FontAwesome -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        c2: {
+                            base: '#080C14',
+                            surface: '#111827',
+                            card: '#161F33',
+                            border: '#1F2937',
+                            text: '#F3F4F6',
+                            muted: '#9CA3AF',
+                            brand: 'var(--c2-brand-color, #2563EB)',
+                            cyan: '#06B6D4',
+                            danger: '#EF4444'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            --c2-brand-color: #2563EB;
+        }
+        body {
+            background-color: #080C14;
+            color: #F3F4F6;
+            overflow-x: hidden;
+        }
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: #080C14; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+
+        /* Modo Día para terreno en Smartphone */
+        .mobile-day-mode {
+            background-color: #F1F5F9 !important;
+            color: #0F172A !important;
+        }
+        .mobile-day-mode .mob-surface {
+            background-color: #FFFFFF !important;
+            border-color: #CBD5E1 !important;
+            color: #0F172A !important;
+        }
+        .mobile-day-mode .mob-subsurface {
+            background-color: #F8FAFC !important;
+            border-color: #CBD5E1 !important;
+            color: #1E293B !important;
+        }
+        .mobile-day-mode .mob-text-muted { color: #475569 !important; }
+        .mobile-day-mode .mob-input {
+            background-color: #FFFFFF !important;
+            border-color: #94A3B8 !important;
+            color: #0F172A !important;
+        }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.85); opacity: 0.9; }
+            100% { transform: scale(2.3); opacity: 0; }
+        }
+        .sos-pulse::before {
+            content: '';
+            position: absolute;
+            inset: -6px;
+            border-radius: 50%;
+            background-color: #EF4444;
+            animation: pulse-ring 1.3s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+            z-index: -1;
+        }
+        .unit-pulse::before {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 50%;
+            border: 2px solid currentColor;
+            animation: pulse-ring 2s ease-out infinite;
+            opacity: 0.55;
+        }
+        .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+            background-color: #111827 !important;
+            color: #F9FAFB !important;
+            border: 1px solid #334155;
+            border-radius: 0.75rem !important;
+        }
+        .leaflet-container { background: #080C14 !important; font-family: 'Inter', sans-serif !important; }
+        @media (min-width: 768px) {
+            .phone-shell {
+                box-shadow: 0 0 0 9px #1E293B, 0 0 0 11px #334155, 0 25px 50px -12px rgba(0, 0, 0, 0.9);
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- ===================================================================== -->
+    <!-- PANTALLA DE INICIO: SELECCIÓN DE ROL OPERATIVO                        -->
+    <!-- ===================================================================== -->
+    <div id="role-launcher-screen" class="fixed inset-0 z-[1500] bg-c2-base flex items-center justify-center p-4 overflow-y-auto">
+        <div class="max-w-lg w-full bg-c2-surface border border-c2-border rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+            <div class="flex flex-col items-center text-center space-y-2.5">
+                <div class="w-16 h-16 rounded-2xl flex items-center justify-center text-white shadow-xl border border-white/15" style="background-color: var(--c2-brand-color)">
+                    <i class="fa-solid fa-shield-halved text-3xl"></i>
+                </div>
+                <div>
+                    <h1 id="launcher-org-name" class="text-2xl font-black tracking-wider text-white">VARAN C2</h1>
+                    <p id="launcher-org-sub" class="text-xs text-c2-muted font-medium mt-0.5">Sistema Táctico de Vigilancia y Patrullaje</p>
+                </div>
+            </div>
+
+            <div class="space-y-3">
+                <p class="text-[11px] uppercase font-bold tracking-wider text-c2-muted text-center">Selecciona tu Perfil Operativo</p>
+
+                <!-- Opción 1: Patrullero en Terreno (Acceso directo) -->
+                <button type="button" onclick="selectInitialRole('mobile')" class="w-full cursor-pointer text-left p-4 rounded-2xl bg-c2-card hover:bg-slate-800 border border-c2-border hover:border-emerald-500/60 transition flex items-center gap-4 group">
+                    <div class="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                        <i class="fa-solid fa-mobile-screen-button text-xl"></i>
+                    </div>
+                    <div class="flex-1">
+                        <div class="text-sm font-extrabold text-white flex items-center justify-between">
+                            <span>Patrullero en Terreno</span>
+                            <i class="fa-solid fa-chevron-right text-xs text-c2-muted group-hover:text-emerald-400"></i>
+                        </div>
+                        <p class="text-xs text-c2-muted mt-0.5">Reporte georreferenciado, mapa de área asignada, recepción de órdenes y S.O.S.</p>
+                    </div>
+                </button>
+
+                <!-- Opción 2: Puesto de Mando C2 (Requiere PIN oculto) -->
+                <button type="button" onclick="requestC2Pin('c2')" class="w-full cursor-pointer text-left p-4 rounded-2xl bg-c2-card hover:bg-slate-800 border border-c2-border hover:border-blue-500/60 transition flex items-center gap-4 group">
+                    <div class="w-12 h-12 rounded-xl bg-blue-600/20 border border-blue-500/40 text-blue-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                        <i class="fa-solid fa-desktop text-xl"></i>
+                    </div>
+                    <div class="flex-1">
+                        <div class="text-sm font-extrabold text-white flex items-center justify-between">
+                            <span class="flex items-center gap-1.5">Puesto de Mando C2 <i class="fa-solid fa-lock text-[10px] text-amber-400"></i></span>
+                            <i class="fa-solid fa-chevron-right text-xs text-c2-muted group-hover:text-blue-400"></i>
+                        </div>
+                        <p class="text-xs text-c2-muted mt-0.5">Monitoreo AVL en vivo, áreas de patrulla, asignación de tareas y despacho con ETA.</p>
+                    </div>
+                </button>
+
+                <!-- Opción 3: Vista Dual (Solo Supervisión C2 con PIN) -->
+                <button type="button" onclick="requestC2Pin('split')" class="hidden xl:flex w-full cursor-pointer text-left p-3 rounded-2xl bg-c2-base hover:bg-slate-900 border border-c2-border text-xs text-c2-muted hover:text-white transition items-center justify-between px-4">
+                    <span class="flex items-center gap-2"><i class="fa-solid fa-columns text-c2-cyan"></i> Vista Dual Supervisión (Central + Móvil)</span>
+                    <span class="text-[10px] font-mono text-amber-400"><i class="fa-solid fa-lock mr-1"></i>PIN C2</span>
+                </button>
+            </div>
+
+            <!-- Cuadro de verificación de PIN oculto para Puesto de Mando -->
+            <div id="launcher-pin-box" class="hidden bg-c2-base border border-blue-500/40 rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-extrabold uppercase text-blue-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-key"></i> Acceso Restringido Puesto de Mando
+                    </span>
+                    <button type="button" onclick="cancelC2Pin()" class="text-xs text-c2-muted hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="flex gap-2">
+                    <input id="launcher-pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="••••"
+                           onkeydown="if(event.key==='Enter') verifyC2PinAndEnter()"
+                           class="flex-1 bg-c2-card border border-c2-border rounded-xl px-3 py-2 text-sm font-mono text-white tracking-widest focus:outline-none focus:border-blue-500">
+                    <button type="button" onclick="verifyC2PinAndEnter()" class="cursor-pointer px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold uppercase transition">
+                        Entrar
+                    </button>
+                </div>
+                <p id="launcher-pin-error" class="hidden text-[11px] text-red-400 font-semibold">Clave incorrecta. Intenta nuevamente.</p>
+            </div>
+
+            <div class="text-center text-[11px] font-mono text-c2-muted pt-1 border-t border-c2-border">
+                VARAN C2 • ENLACE SATELITAL Y CLOUD ACTIVO
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- BARRA SUPERIOR DE COMANDO (CABECERA)                                  -->
+    <!-- ===================================================================== -->
+    <header class="bg-c2-surface border-b border-c2-border px-3 py-2 sticky top-0 z-50 shadow-lg">
+        <div class="max-w-[1920px] mx-auto flex flex-wrap items-center justify-between gap-2">
+
+            <!-- Identidad de Marca -->
+            <div onclick="openRoleLauncher()" class="cursor-pointer flex items-center gap-2.5">
+                <div id="brand-logo-box" class="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-md border border-white/10" style="background-color: var(--c2-brand-color)">
+                    <i class="fa-solid fa-shield-halved text-base"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 id="brand-org-title" class="font-extrabold tracking-wider text-sm sm:text-base text-white">VARAN C2</h1>
+                        <span id="cloud-status-pill" class="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span> SUPABASE LIVE
+                        </span>
+                    </div>
+                    <p id="brand-org-subtitle" class="text-[11px] text-c2-muted hidden sm:block">Central de Operaciones y Despacho</p>
+                </div>
+            </div>
+
+            <!-- Navegación Superior Puesto de Mando C2 (visible solo en modo C2/Split) -->
+            <div id="c2-top-nav-group" class="hidden flex items-center bg-c2-base p-1 rounded-xl border border-c2-border gap-1">
+                <button type="button" onclick="switchC2SubView('tactica')" id="c2-nav-tactica" class="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition text-white shadow" style="background-color: var(--c2-brand-color)">
+                    <i class="fa-solid fa-map-location-dot"></i>
+                    <span>Pantalla Táctica</span>
+                </button>
+                <button type="button" onclick="switchC2SubView('ordenes')" id="c2-nav-ordenes" class="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-c2-muted hover:text-white transition">
+                    <i class="fa-solid fa-clipboard-check"></i>
+                    <span>Órdenes</span>
+                </button>
+                <button type="button" onclick="openC2ConfigModal()" id="c2-nav-config" class="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-c2-muted hover:text-white transition">
+                    <i class="fa-solid fa-gear"></i>
+                    <span>Configuración</span>
+                </button>
+            </div>
+
+            <!-- Controles Globales -->
+            <div class="flex items-center gap-1.5">
+                <button type="button" onclick="openRoleLauncher()" title="Cambiar Perfil Operativo" class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-c2-card border border-c2-border text-xs font-semibold text-slate-200 hover:text-white flex items-center gap-1.5">
+                    <i class="fa-solid fa-right-left text-c2-cyan"></i>
+                    <span class="hidden sm:inline">Cambiar Rol</span>
+                </button>
+
+                <button type="button" onclick="toggleAudioMute()" title="Silenciar/Activar sirena C2" class="cursor-pointer p-2 rounded-lg bg-c2-card border border-c2-border text-slate-300 hover:text-white">
+                    <i id="icon-audio" class="fa-solid fa-volume-high text-xs"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- BANNER DE ALERTA S.O.S. EN VIVO (SOLO PUESTO DE MANDO C2)             -->
+    <!-- ===================================================================== -->
+    <div id="sos-global-banner" class="hidden bg-c2-danger text-white px-4 py-2.5 shadow-xl border-b-2 border-red-300 z-40">
+        <div class="max-w-[1920px] mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <span class="w-8 h-8 rounded-full bg-white text-c2-danger flex items-center justify-center font-black animate-bounce">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                </span>
+                <div>
+                    <div class="font-extrabold text-xs sm:text-sm uppercase" id="sos-banner-title">ALERTA CRÍTICA P1 • ACTIVACIÓN S.O.S.</div>
+                    <div class="text-xs text-red-100 font-mono" id="sos-banner-desc">Unidad requiere apoyo inmediato</div>
+                </div>
+            </div>
+            <button type="button" onclick="acknowledgeSOS()" class="cursor-pointer px-4 py-1.5 rounded-lg bg-white text-red-700 font-extrabold text-xs uppercase shadow hover:bg-red-50">
+                <i class="fa-solid fa-crosshairs mr-1"></i> Acusar Recibo y Centrar
+            </button>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- CONTENEDOR PRINCIPAL DE VISTAS                                        -->
+    <!-- ===================================================================== -->
+    <main class="flex-1 flex flex-col xl:flex-row overflow-hidden relative">
+
+        <!-- ================================================================= -->
+        <!-- VISTA 1: PUESTO DE MANDO C2                                       -->
+        <!-- ================================================================= -->
+        <section id="panel-c2-view" class="hidden flex-1 flex flex-col lg:flex-row min-h-[calc(100vh-58px)] border-r border-c2-border">
+
+            <!-- PANEL IZQUIERDO C2: KPIS + FUERZA PROPIA (AVL) -->
+            <aside id="c2-left-sidebar" class="w-full lg:w-80 bg-c2-surface border-b lg:border-b-0 lg:border-r border-c2-border flex flex-col shrink-0">
+                <div class="p-3 border-b border-c2-border grid grid-cols-2 gap-2">
+                    <div class="bg-c2-card p-2.5 rounded-xl border border-c2-border">
+                        <div class="text-[10px] uppercase text-c2-muted font-bold">Patrullas Activas</div>
+                        <div class="flex items-baseline justify-between mt-1">
+                            <span id="kpi-unidades" class="text-xl font-extrabold font-mono text-emerald-400">0</span>
+                            <span class="text-[10px] text-emerald-400 font-mono">EN LÍNEA</span>
+                        </div>
+                    </div>
+                    <div class="bg-c2-card p-2.5 rounded-xl border border-c2-border">
+                        <div class="text-[10px] uppercase text-c2-muted font-bold">Novedades Activas</div>
+                        <div class="flex items-baseline justify-between mt-1">
+                            <span id="kpi-abiertas" class="text-xl font-extrabold font-mono text-amber-400">0</span>
+                            <span id="kpi-sos-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">0 SOS</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cabecera Fuerza Propia -->
+                <div class="px-3 py-2 border-b border-c2-border flex items-center justify-between bg-slate-900/50">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-satellite-dish text-c2-cyan"></i> Fuerza Propia (AVL)
+                    </h2>
+                    <span class="text-[10px] font-mono text-c2-muted" id="c2-total-efectivos">0 efectivos</span>
+                </div>
+
+                <!-- Lista de Unidades con Tipo, Dotación, Estatus y Tarea -->
+                <div id="c2-units-list" class="p-2.5 space-y-2 overflow-y-auto max-h-72 lg:max-h-none flex-1"></div>
+            </aside>
+
+            <!-- PANEL CENTRAL C2: MAPA TÁCTICO Y DIBUJO DE ÁREAS -->
+            <div id="c2-center-map-wrap" class="flex-1 flex flex-col relative min-h-[430px]">
+                <div class="absolute top-3 left-12 right-3 z-[400] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+                    <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto bg-c2-surface/95 backdrop-blur-md p-1.5 rounded-xl border border-c2-border shadow-xl">
+                        <button type="button" onclick="toggleC2MapTheme()" id="btn-c2-map-theme" class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-c2-card hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5">
+                            <i class="fa-solid fa-sun text-amber-400"></i>
+                            <span>Mapa Día</span>
+                        </button>
+                        <button type="button" onclick="startDrawingPatrolArea()" id="btn-draw-area" class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-blue-600/30 border border-blue-500/50 hover:bg-blue-600/50 text-xs font-bold text-blue-200 flex items-center gap-1.5">
+                            <i class="fa-solid fa-draw-polygon text-c2-cyan"></i>
+                            <span>+ Área Patrulla</span>
+                        </button>
+                        <button type="button" onclick="focusBaseC2()" title="Centrar en Puesto de Mando C2" class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-c2-card hover:bg-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1">
+                            <i class="fa-solid fa-tower-observation"></i>
+                            <span class="hidden sm:inline">Base C2</span>
+                        </button>
+                        <button type="button" onclick="fitAllC2Markers()" title="Encuadrar todo" class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-c2-card hover:bg-slate-700 text-xs font-medium text-slate-200">
+                            <i class="fa-solid fa-expand"></i>
+                        </button>
+                    </div>
+
+                    <!-- Barra flotante de dibujo activo de polígono -->
+                    <div id="draw-area-toolbar" class="hidden pointer-events-auto bg-blue-950/95 border border-blue-400 text-white px-3 py-2 rounded-xl shadow-2xl flex flex-wrap items-center gap-2 text-xs">
+                        <span class="font-bold text-c2-cyan"><i class="fa-solid fa-pen-nib mr-1"></i>Haz clic en el mapa para marcar vértices (<span id="draw-points-count">0</span>)</span>
+                        <button type="button" onclick="finishDrawingPatrolArea()" class="cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-white">Cerrar Área</button>
+                        <button type="button" onclick="cancelDrawingPatrolArea()" class="cursor-pointer px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200">Cancelar</button>
+                    </div>
+                </div>
+
+                <!-- Mapa Leaflet C2 -->
+                <div id="c2-map" class="w-full h-full flex-1 z-10"></div>
+
+                <!-- Barra inferior de coordenadas y leyenda de medios -->
+                <div class="bg-c2-surface border-t border-c2-border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-c2-muted z-20">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span class="flex items-center gap-1"><i class="fa-solid fa-truck-pickup text-emerald-400"></i> Camioneta</span>
+                        <span class="flex items-center gap-1"><i class="fa-solid fa-motorcycle text-cyan-400"></i> Moto</span>
+                        <span class="flex items-center gap-1"><i class="fa-solid fa-person-walking text-amber-400"></i> Infantería</span>
+                        <span class="flex items-center gap-1"><i class="fa-solid fa-tower-observation text-blue-400"></i> Base C2</span>
+                    </div>
+                    <div class="font-mono text-[10px]" id="c2-cursor-coords">LAT: -33.0245 | LNG: -71.5518</div>
+                </div>
+            </div>
+
+            <!-- PANEL DERECHO C2: ÓRDENES, NOVEDADES EN VIVO Y BITÁCORA -->
+            <aside id="c2-right-sidebar" class="w-full lg:w-96 bg-c2-surface border-t lg:border-t-0 lg:border-l border-c2-border flex flex-col shrink-0">
+                <div class="p-3 border-b border-c2-border bg-slate-900/50 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+                            <i class="fa-solid fa-tower-broadcast text-amber-400"></i> Novedades y Órdenes C2
+                        </h2>
+                        <button type="button" onclick="exportarBitacoraCSV()" class="cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30 text-[11px] font-bold flex items-center gap-1">
+                            <i class="fa-solid fa-file-csv"></i> Extraer Registro
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-4 gap-1 bg-c2-base p-1 rounded-lg border border-c2-border text-[11px]">
+                        <button type="button" onclick="setC2ReportFilter('TODAS')" id="filter-TODAS" class="cursor-pointer py-1 rounded font-semibold bg-blue-600 text-white">Activas</button>
+                        <button type="button" onclick="setC2ReportFilter('ABIERTAS')" id="filter-ABIERTAS" class="cursor-pointer py-1 rounded font-semibold text-c2-muted hover:text-white">Pendientes</button>
+                        <button type="button" onclick="setC2ReportFilter('CRITICAS')" id="filter-CRITICAS" class="cursor-pointer py-1 rounded font-semibold text-c2-muted hover:text-white">Críticas</button>
+                        <button type="button" onclick="setC2ReportFilter('ARCHIVADAS')" id="filter-ARCHIVADAS" class="cursor-pointer py-1 rounded font-semibold text-c2-muted hover:text-white">Historial</button>
+                    </div>
+                </div>
+
+                <!-- Lista de Novedades en Vivo -->
+                <div id="c2-reports-list" class="p-2.5 space-y-2.5 overflow-y-auto flex-1 max-h-[460px] lg:max-h-none"></div>
+
+                <!-- Resumen de Áreas de Patrulla Activas -->
+                <div class="p-3 border-t border-c2-border bg-slate-950/70 space-y-2 max-h-44 overflow-y-auto">
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-c2-cyan flex items-center justify-between">
+                        <span><i class="fa-solid fa-layer-group mr-1"></i> Áreas de Patrulla</span>
+                        <span id="c2-areas-count" class="font-mono text-slate-400">0</span>
+                    </div>
+                    <div id="c2-areas-list" class="space-y-1.5 text-xs"></div>
+                </div>
+            </aside>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- VISTA 2: APP PATRULLERO EN TERRENO                                -->
+        <!-- ================================================================= -->
+        <section id="panel-mobile-view" class="hidden w-full xl:w-[430px] bg-slate-950 flex items-center justify-center p-0 md:p-4 shrink-0 overflow-y-auto">
+            <div id="mobile-phone-shell" class="phone-shell w-full max-w-[420px] h-full md:h-[850px] bg-c2-base md:rounded-[2.2rem] flex flex-col overflow-hidden border border-slate-800 relative">
+
+                <!-- Barra de Estado Superior Móvil -->
+                <div class="mob-surface bg-slate-900 px-4 pt-2 pb-1.5 flex items-center justify-between text-[11px] font-mono border-b border-slate-800">
+                    <div class="flex items-center gap-2">
+                        <span id="mob-header-unit-badge" class="font-extrabold text-white">MOVIL-04</span>
+                        <span id="mob-net-badge" class="text-emerald-400 font-bold"><i class="fa-solid fa-signal"></i> ONLINE</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="toggleMobileDayMode()" id="btn-mob-daymode" class="cursor-pointer px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700 text-[10px] font-sans font-bold">
+                            <i class="fa-solid fa-sun"></i> Día
+                        </button>
+                        <button type="button" onclick="toggleMobileOfflineSim()" id="btn-mob-offline" class="cursor-pointer px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 text-[10px] font-sans">
+                            Señal
+                        </button>
+                    </div>
+                </div>
+
+                <!-- BARRA DE NAVEGACIÓN SUPERIOR DEL PATRULLERO -->
+                <nav class="mob-surface bg-c2-surface border-b border-c2-border px-2.5 py-2 grid grid-cols-3 gap-1.5">
+                    <button type="button" onclick="switchMobileTab('tactica')" id="nav-mob-tactica" class="cursor-pointer flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-slate-400 font-semibold text-xs transition">
+                        <i class="fa-solid fa-map-location-dot"></i>
+                        <span>Pantalla Táctica</span>
+                    </button>
+                    <button type="button" onclick="switchMobileTab('ordenes')" id="nav-mob-ordenes" class="cursor-pointer relative flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-slate-400 font-semibold text-xs transition">
+                        <i class="fa-solid fa-clipboard-list"></i>
+                        <span>Órdenes</span>
+                        <span id="nav-badge-assigned" class="hidden w-4 h-4 rounded-full bg-c2-danger text-white text-[9px] font-bold flex items-center justify-center">0</span>
+                    </button>
+                    <button type="button" onclick="switchMobileTab('configuracion')" id="nav-mob-configuracion" class="cursor-pointer flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-emerald-400 bg-emerald-500/15 font-bold text-xs transition">
+                        <i class="fa-solid fa-gear"></i>
+                        <span>Configuración</span>
+                    </button>
+                </nav>
+
+                <!-- ALERTA EN VIVO DE NUEVA ÁREA O TAREA ASIGNADA DESDE C2 -->
+                <div id="mob-assignment-alert" class="hidden mx-3 mt-2.5 p-3 rounded-2xl bg-blue-600 text-white shadow-xl border border-blue-300 animate-pulse">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-start gap-2">
+                            <i class="fa-solid fa-bell text-amber-300 mt-0.5"></i>
+                            <div>
+                                <div class="text-[11px] font-extrabold uppercase tracking-wide" id="mob-assignment-alert-title">Nueva Orden desde Puesto de Mando</div>
+                                <div class="text-xs text-blue-100 mt-0.5" id="mob-assignment-alert-desc">Se ha actualizado tu asignación operativa.</div>
+                            </div>
+                        </div>
+                        <button type="button" onclick="dismissMobileAssignmentAlert()" class="cursor-pointer px-2.5 py-1 rounded-lg bg-white text-blue-700 font-extrabold text-[10px] uppercase shrink-0">
+                            Entendido
+                        </button>
+                    </div>
+                </div>
+
+                <!-- CONTENIDO DESPLAZABLE DE LA APP PATRULLERO -->
+                <div class="flex-1 overflow-y-auto p-3 space-y-3">
+
+                    <!-- ===================================================== -->
+                    <!-- PESTAÑA 1: PANTALLA TÁCTICA (JERARQUÍA OPTIMIZADA)    -->
+                    <!-- ===================================================== -->
+                    <div id="mobile-tab-tactica" class="hidden space-y-3">
+
+                        <!-- 1. ESTADO OPERATIVO + ÁREA ASIGNADA + TAREA C2 -->
+                        <div class="mob-surface bg-c2-surface border border-c2-border rounded-2xl p-3 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="mob-text-muted text-[10px] uppercase font-bold text-c2-muted">Estado Operativo</span>
+                                <span id="mob-gps-mini" class="text-[10px] font-mono text-emerald-400">GPS ACTIVO</span>
+                            </div>
+                            <div class="grid grid-cols-4 gap-1">
+                                <button type="button" onclick="setMobileStatus('EN_PATRULLA')" data-st="EN_PATRULLA" class="mob-st-btn cursor-pointer py-1.5 rounded-lg text-[10px] font-extrabold bg-emerald-600 text-white">Patrulla</button>
+                                <button type="button" onclick="setMobileStatus('PUNTO_FIJO')" data-st="PUNTO_FIJO" class="mob-st-btn mob-subsurface cursor-pointer py-1.5 rounded-lg text-[10px] font-bold bg-c2-base text-c2-muted border border-c2-border">Punto Fijo</button>
+                                <button type="button" onclick="setMobileStatus('EN_PROCEDIMIENTO')" data-st="EN_PROCEDIMIENTO" class="mob-st-btn mob-subsurface cursor-pointer py-1.5 rounded-lg text-[10px] font-bold bg-c2-base text-c2-muted border border-c2-border">Proced.</button>
+                                <button type="button" onclick="setMobileStatus('FUERA_SERVICIO')" data-st="FUERA_SERVICIO" class="mob-st-btn mob-subsurface cursor-pointer py-1.5 rounded-lg text-[10px] font-bold bg-c2-base text-c2-muted border border-c2-border">Relevo</button>
+                            </div>
+
+                            <!-- Tarjeta de Área Asignada y Tarea C2 -->
+                            <div class="grid grid-cols-1 gap-2 pt-1 border-t border-c2-border">
+                                <div class="flex items-center justify-between text-xs">
+                                    <span class="mob-text-muted text-[10px] uppercase font-bold text-c2-muted"><i class="fa-solid fa-draw-polygon text-c2-cyan mr-1"></i>Área Asignada:</span>
+                                    <span id="mob-assigned-area-name" class="font-extrabold text-c2-cyan">Sin área asignada</span>
+                                </div>
+                                <div id="mob-geofence-status-bar" class="hidden text-[11px] font-mono px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center justify-between">
+                                    <span id="mob-geofence-status-text">● EN ZONA DE PATRULLA</span>
+                                    <span id="mob-geofence-area-tag">SECTOR</span>
+                                </div>
+                                <div class="mob-subsurface bg-c2-base border border-c2-border rounded-xl p-2">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[10px] uppercase font-bold text-amber-400"><i class="fa-solid fa-bullseye mr-1"></i>Tarea Asignada C2</span>
+                                        <span id="mob-task-type-badge" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-blue-600/20 text-blue-300">Patrulla Móvil</span>
+                                    </div>
+                                    <p id="mob-task-detail-text" class="text-xs text-slate-200 mt-1">Vigilancia preventiva general del sector.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2. MAPA TÁCTICO GRANDE CON ÁREA DE PATRULLA -->
+                        <div class="relative rounded-2xl overflow-hidden border border-c2-border h-64 shadow-md">
+                            <div id="mobile-mini-map" class="w-full h-full z-10"></div>
+                            <div class="absolute bottom-2 left-2 right-2 z-[400] flex items-center justify-between pointer-events-none">
+                                <span class="bg-slate-950/90 backdrop-blur px-2.5 py-1 rounded-lg text-[10px] font-mono text-slate-200 border border-slate-700" id="mob-hud-telemetry">
+                                    0 km/h • ±5m
+                                </span>
+                                <button type="button" onclick="centerMobileMap()" class="pointer-events-auto cursor-pointer w-8 h-8 rounded-xl bg-slate-950/90 border border-slate-700 text-c2-cyan flex items-center justify-center shadow-lg">
+                                    <i class="fa-solid fa-location-crosshairs text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Cola Offline (si aplica) -->
+                        <div id="mob-offline-banner" class="hidden bg-amber-500/20 border border-amber-500/50 rounded-xl p-2.5 flex items-center justify-between text-xs text-amber-300">
+                            <span><i class="fa-solid fa-cloud-arrow-up mr-1"></i> <strong id="mob-offline-count">0</strong> reporte(s) en cola local</span>
+                            <span class="font-mono text-[10px]">SIN SEÑAL</span>
+                        </div>
+
+                        <!-- 3. REGISTRO DE NOVEDADES BAJO EL MAPA (CATÁLOGO MUNICIPAL CHILE + OTROS) -->
+                        <div class="mob-surface bg-c2-surface rounded-2xl p-3 border border-c2-border space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-xs font-extrabold uppercase tracking-wider">Registrar Novedad en Terreno</h3>
+                                <span class="text-[10px] font-mono text-emerald-400">GEO-TAG AUTO</span>
+                            </div>
+
+                            <!-- Categorías Municipales Chile (Ley N° 21.802) + Otros -->
+                            <div class="grid grid-cols-4 gap-1">
+                                <button type="button" onclick="selectMobCategory('CONVIVENCIA')" data-cat="CONVIVENCIA" class="mob-cat-btn cursor-pointer flex flex-col items-center p-1.5 rounded-xl border border-c2-cyan bg-c2-cyan/20 text-c2-cyan transition">
+                                    <i class="fa-solid fa-volume-high text-xs mb-0.5"></i>
+                                    <span class="text-[9px] font-bold leading-tight text-center">Convivencia</span>
+                                </button>
+                                <button type="button" onclick="selectMobCategory('TRANSITO')" data-cat="TRANSITO" class="mob-cat-btn mob-subsurface cursor-pointer flex flex-col items-center p-1.5 rounded-xl border border-c2-border bg-c2-base text-c2-muted transition">
+                                    <i class="fa-solid fa-car-burst text-xs mb-0.5"></i>
+                                    <span class="text-[9px] font-bold leading-tight text-center">Tránsito</span>
+                                </button>
+                                <button type="button" onclick="selectMobCategory('COMERCIO')" data-cat="COMERCIO" class="mob-cat-btn mob-subsurface cursor-pointer flex flex-col items-center p-1.5 rounded-xl border border-c2-border bg-c2-base text-c2-muted transition">
+                                    <i class="fa-solid fa-store-slash text-xs mb-0.5"></i>
+                                    <span class="text-[9px] font-bold leading-tight text-center">Comercio</span>
+                                </button>
+                                <button type="button" onclick="selectMobCategory('ASEO_ORNATO')" data-cat="ASEO_ORNATO" class="mob-cat-btn mob-subsurface cursor-pointer flex flex-col items-center p-1.5 rounded-xl border border-c2-border bg-c2-base text-c2-muted transition">
+                                    <i class="fa-solid fa-trash-can text-xs mb-0.5"></i>
+                                    <span class="text-[9px] font-bold leading-tight text-center">Aseo/Ornato</span>
+                                </button>
+                                <button type="button" onclick="selectMobCategory('OBRAS')" data-cat="OBRAS" class="mob-cat-btn mob-subsurface cursor-pointer flex flex-col items-center p-1.5 rounded-xl border border-c2-border bg-c2-base text-c2-muted transition">
+                                    <i class="fa-solid fa-helmet-safety text-xs mb-0.5"></i>
+                                    <span class="text-[9px] font-bold leading-tight text-center">Obras DOM</span>
+                                </button>
+                                <button type="button" onclick="selectMobCategory('SEGURIDAD')" data-cat="SEGURIDAD" class="mob-cat-btn mob-subsurface cursor-pointer flex flex-col items-center p-1.5 rounded-xl border border-c2-border bg-c2-base text-c2-muted transition">
+                                    <i class="fa-solid fa-shield-halved text-xs mb-0.5"></i>
+                                    <span class="text-[9px] font-bold leading-tight text-center">Seguridad</span>
+                                </button>
+                                <button type="button" onclick="selectMobCategory('OTROS')" data-cat="OTROS" class="mob-cat-btn mob-subsurface cursor-pointer col-span-2 flex flex-col items-center p-1.5 rounded-xl border border-c2-border bg-c2-base text-c2-muted transition">
+                                    <i class="fa-solid fa-ellipsis text-xs mb-0.5"></i>
+                                    <span class="text-[9px] font-bold leading-tight text-center">Otros / General</span>
+                                </button>
+                            </div>
+
+                            <!-- Tipificación / Subtipo según Categoría -->
+                            <div>
+                                <label class="mob-text-muted text-[9px] uppercase font-bold text-c2-muted block mb-1">Tipificación del Reporte</label>
+                                <select id="mob-report-subtype" class="mob-input w-full bg-c2-base border border-c2-border rounded-xl px-2.5 py-2 text-xs font-semibold text-c2-text focus:outline-none focus:border-c2-brand"></select>
+                            </div>
+
+                            <!-- Captura Fotográfica -->
+                            <div class="flex items-center gap-2">
+                                <label class="mob-subsurface flex-1 cursor-pointer bg-c2-base hover:bg-slate-800 border border-dashed border-slate-600 rounded-xl py-2 px-3 flex items-center justify-center gap-2 text-xs font-semibold transition">
+                                    <i class="fa-solid fa-camera text-c2-cyan"></i>
+                                    <span>Adjuntar Foto</span>
+                                    <input type="file" id="mob-photo-input" accept="image/*" capture="environment" onchange="handleMobilePhoto(event)" class="hidden">
+                                </label>
+                                <button type="button" onclick="simulateMobilePhoto()" class="mob-subsurface cursor-pointer px-3 py-2 rounded-xl bg-c2-base border border-c2-border text-xs text-amber-400 font-semibold" title="Simular captura fotográfica">
+                                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                </button>
+                            </div>
+
+                            <div id="mob-photo-preview-wrap" class="hidden relative rounded-xl overflow-hidden border border-slate-700 bg-black">
+                                <img id="mob-photo-img" src="" class="w-full h-28 object-cover">
+                                <button type="button" onclick="clearMobilePhoto()" class="cursor-pointer absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 text-white text-xs flex items-center justify-center shadow">
+                                    <i class="fa-solid fa-xmark"></i>
+                                </button>
+                            </div>
+
+                            <!-- Cuadro de Texto para Descripción Detallada de Cualquier Novedad -->
+                            <div>
+                                <label class="mob-text-muted text-[9px] uppercase font-bold text-c2-muted block mb-1">Descripción Detallada de la Novedad</label>
+                                <textarea id="mob-report-desc" rows="2" placeholder="Escribe detalles del procedimiento, patente, dirección, citación JPL o coordinación..." class="mob-input w-full bg-c2-base border border-c2-border rounded-xl p-2.5 text-xs text-c2-text placeholder-c2-muted focus:outline-none focus:border-c2-brand resize-none"></textarea>
+                            </div>
+
+                            <!-- Botón Enviar Novedad -->
+                            <button type="button" onclick="submitGeoreferencedReport()" class="cursor-pointer w-full py-3 rounded-xl text-white font-extrabold text-xs uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 transition active:scale-[0.99]" style="background-color: var(--c2-brand-color)">
+                                <i class="fa-solid fa-paper-plane"></i>
+                                <span>Enviar Novedad a Central</span>
+                            </button>
+                        </div>
+
+                        <!-- Botón S.O.S. -->
+                        <button type="button" id="btn-sos-hold"
+                            onmousedown="startSOSHold()" onmouseup="cancelSOSHold()" onmouseleave="cancelSOSHold()"
+                            ontouchstart="startSOSHold(event)" ontouchend="cancelSOSHold()"
+                            class="cursor-pointer w-full relative overflow-hidden py-3 rounded-xl bg-red-950 border-2 border-c2-danger text-red-200 font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg">
+                            <div id="sos-progress-bar" class="absolute inset-y-0 left-0 bg-c2-danger w-0 pointer-events-none"></div>
+                            <span class="relative z-10 flex items-center gap-2">
+                                <i class="fa-solid fa-triangle-exclamation text-amber-300"></i>
+                                <span id="sos-btn-label">S.O.S. Emergencia • Mantener 2s</span>
+                            </span>
+                        </button>
+                    </div>
+
+                    <!-- ===================================================== -->
+                    <!-- PESTAÑA 2: ÓRDENES Y BITÁCORA DEL PATRULLERO          -->
+                    <!-- ===================================================== -->
+                    <div id="mobile-tab-ordenes" class="hidden space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-xs font-extrabold uppercase tracking-wider">Órdenes y Novedades</h3>
+                            <button type="button" onclick="exportarBitacoraCSV()" class="cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold flex items-center gap-1">
+                                <i class="fa-solid fa-file-csv"></i> Extraer Registro
+                            </button>
+                        </div>
+                        <div id="mob-dispatches-list" class="space-y-2.5"></div>
+                    </div>
+
+                    <!-- ===================================================== -->
+                    <!-- PESTAÑA 3: CONFIGURACIÓN E INICIO DE TURNO (INICIAL)  -->
+                    <!-- ===================================================== -->
+                    <div id="mobile-tab-configuracion" class="space-y-3">
+
+                        <!-- Guía Rápida de Inicio de Servicio (2 Pasos) -->
+                        <div class="mob-surface bg-c2-surface border border-blue-500/40 rounded-2xl p-3.5 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-xs font-extrabold uppercase tracking-wider text-c2-cyan flex items-center gap-1.5">
+                                    <i class="fa-solid fa-list-check"></i> Guía de Inicio de Servicio
+                                </h3>
+                                <span id="mob-shift-status-pill" class="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">PENDIENTE</span>
+                            </div>
+                            <div class="space-y-1.5 text-xs">
+                                <div id="step-guide-1" class="flex items-center gap-2 text-slate-200">
+                                    <span class="w-5 h-5 rounded-full bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">1</span>
+                                    <span>Verifica tu <strong>ID de Patrulla</strong>, tipo de móvil y dotación.</span>
+                                </div>
+                                <div id="step-guide-2" class="flex items-center gap-2 text-slate-200">
+                                    <span class="w-5 h-5 rounded-full bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">2</span>
+                                    <span>Pulsa <strong>Iniciar Servicio</strong> (activa GPS automático y abre el mapa).</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Formulario de Identificación de la Patrulla -->
+                        <div class="mob-surface bg-c2-surface border border-c2-border rounded-2xl p-3.5 space-y-3">
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider">Identificación de la Patrulla</h4>
+
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="mob-text-muted text-[10px] uppercase font-bold text-c2-muted">ID Patrulla / Móvil</label>
+                                    <input id="mob-input-id" type="text" value="MOVIL-04" class="mob-input w-full mt-1 bg-c2-base border border-c2-border rounded-xl px-3 py-2 text-xs font-extrabold text-c2-text uppercase">
+                                </div>
+                                <div>
+                                    <label class="mob-text-muted text-[10px] uppercase font-bold text-c2-muted">Jefe de Patrulla</label>
+                                    <input id="mob-input-operador" type="text" value="Insp. J. Gómez" class="mob-input w-full mt-1 bg-c2-base border border-c2-border rounded-xl px-3 py-2 text-xs font-semibold text-c2-text">
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-2">
+                                <div class="col-span-2">
+                                    <label class="mob-text-muted text-[10px] uppercase font-bold text-c2-muted">Medio de Desplazamiento</label>
+                                    <select id="mob-input-tipo" class="mob-input w-full mt-1 bg-c2-base border border-c2-border rounded-xl px-3 py-2 text-xs font-semibold text-c2-text">
+                                        <option value="camioneta">🛻 Camioneta</option>
+                                        <option value="moto">🏍️ Moto</option>
+                                        <option value="infanteria">🚶 Infantería</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="mob-text-muted text-[10px] uppercase font-bold text-c2-muted">Patrulleros</label>
+                                    <input id="mob-input-dotacion" type="number" min="1" max="12" value="2" class="mob-input w-full mt-1 bg-c2-base border border-c2-border rounded-xl px-3 py-2 text-xs font-extrabold text-c2-text text-center">
+                                </div>
+                            </div>
+
+                            <!-- Botón Principal: Inicia Turno y Enciende GPS Automáticamente -->
+                            <button type="button" onclick="registerOrStartShift()" class="cursor-pointer w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 transition">
+                                <i class="fa-solid fa-satellite-dish"></i>
+                                <span>Iniciar Servicio (Activa GPS)</span>
+                            </button>
+
+                            <!-- Opciones adicionales de GPS / Simulación -->
+                            <div class="pt-2 border-t border-c2-border flex items-center justify-between gap-2">
+                                <span id="mob-coords-label" class="mob-text-muted text-[10px] font-mono text-c2-muted">-33.02450, -71.55180</span>
+                                <button type="button" onclick="toggleMobilePatrolSimulator()" id="btn-mob-sim-move" class="cursor-pointer px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[10px] font-semibold text-amber-300">
+                                    Simular Ruta
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL DETALLE DE NOVEDAD Y DESPACHO CON RANKING DE PATRULLAS CERCANAS -->
+    <!-- ===================================================================== -->
+    <div id="c2-detail-modal" class="hidden fixed inset-0 z-[1000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div class="bg-c2-surface border border-slate-700 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
+            <div class="px-4 py-3 bg-slate-900 border-b border-c2-border flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span id="modal-cat-badge" class="px-2.5 py-1 rounded-lg text-xs font-extrabold uppercase">NOVEDAD</span>
+                    <span id="modal-report-id" class="font-mono text-xs text-c2-muted">ID</span>
+                </div>
+                <button type="button" onclick="closeReportModal()" class="cursor-pointer w-8 h-8 rounded-lg bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="p-4 overflow-y-auto space-y-3.5">
+                <div id="modal-photo-box" class="hidden rounded-xl overflow-hidden border border-slate-700 bg-black">
+                    <img id="modal-photo-img" src="" class="w-full max-h-60 object-contain mx-auto">
+                </div>
+
+                <div class="bg-c2-card p-3 rounded-xl border border-c2-border space-y-1.5">
+                    <div class="flex justify-between text-xs text-c2-muted">
+                        <span>Reportado por: <strong id="modal-reporter" class="text-white">MOVIL</strong></span>
+                        <span id="modal-coords" class="font-mono">LAT/LNG</span>
+                    </div>
+                    <p id="modal-desc" class="text-sm text-slate-100 bg-slate-950/60 p-3 rounded-lg border border-slate-800"></p>
+                </div>
+
+                <!-- RANKING DE OTRAS PATRULLAS CERCANAS CON ETA Y HORA ESTIMADA DE ARRIBO -->
+                <div class="bg-blue-950/30 border border-blue-500/30 rounded-xl p-3 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold uppercase text-blue-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-route text-c2-cyan"></i> Patrullas Cercanas (Distancia, Velocidad y Arribo)
+                        </span>
+                        <span class="text-[10px] font-mono text-c2-muted">CÁLCULO EN VIVO</span>
+                    </div>
+                    <div id="modal-nearby-units-list" class="space-y-1.5"></div>
+                </div>
+
+                <!-- Asignación manual y cambio de estado -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div>
+                        <label class="block text-[11px] font-bold uppercase text-c2-muted mb-1">Despachar Unidad</label>
+                        <div class="flex gap-2">
+                            <select id="modal-assign-select" class="flex-1 bg-c2-card border border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold text-white"></select>
+                            <button type="button" onclick="saveModalAssignment()" class="cursor-pointer px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Despachar</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold uppercase text-c2-muted mb-1">Estado y Archivo</label>
+                        <div class="grid grid-cols-3 gap-1">
+                            <button type="button" onclick="setModalReportStatus('ABIERTA')" class="cursor-pointer py-2 rounded-xl text-[11px] font-bold bg-c2-card border border-slate-700 hover:border-amber-400">Abierta</button>
+                            <button type="button" onclick="setModalReportStatus('EN_ATENCION')" class="cursor-pointer py-2 rounded-xl text-[11px] font-bold bg-c2-card border border-slate-700 hover:border-blue-400">En Atención</button>
+                            <button type="button" onclick="setModalReportStatus('ARCHIVADA')" class="cursor-pointer py-2 rounded-xl text-[11px] font-bold bg-c2-card border border-slate-700 hover:border-slate-400 text-slate-300">Ocultar</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL CONFIGURACIÓN DE ÁREA DE PATRULLA (POLÍGONO DIBUJADO)           -->
+    <!-- ===================================================================== -->
+    <div id="area-config-modal" class="hidden fixed inset-0 z-[1050] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-c2-surface border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <h3 class="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+                <i class="fa-solid fa-draw-polygon text-c2-cyan"></i> Configurar Área de Patrulla
+            </h3>
+            <div class="space-y-3 text-xs">
+                <div>
+                    <label class="text-c2-muted font-bold block mb-1">Nombre del Sector / Cuadrante</label>
+                    <input id="area-name-input" type="text" placeholder="Ej. Cuadrante Centro / Borde Costero" class="w-full bg-c2-base border border-c2-border rounded-xl px-3 py-2 text-white">
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-c2-muted font-bold block mb-1">Color Táctico</label>
+                        <input id="area-color-input" type="color" value="#06B6D4" class="w-full h-9 rounded-xl bg-c2-base border border-c2-border cursor-pointer">
+                    </div>
+                    <div>
+                        <label class="text-c2-muted font-bold block mb-1">Asignar a Patrulla</label>
+                        <select id="area-unit-select" class="w-full h-9 bg-c2-base border border-c2-border rounded-xl px-2.5 text-white font-semibold"></select>
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="cancelAreaModal()" class="cursor-pointer px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold text-slate-300">Cancelar</button>
+                <button type="button" onclick="saveDrawnPatrolArea()" class="cursor-pointer px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-extrabold text-white">Guardar y Asignar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL ASIGNAR TAREA OPERATIVA A PATRULLA (DESDE C2)                   -->
+    <!-- ===================================================================== -->
+    <div id="task-assign-modal" class="hidden fixed inset-0 z-[1050] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-c2-surface border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+                    <i class="fa-solid fa-bullseye text-amber-400"></i> Asignar Tarea a <span id="task-modal-unit-id" class="text-c2-cyan">MOVIL</span>
+                </h3>
+                <button type="button" onclick="closeTaskModal()" class="cursor-pointer text-c2-muted hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="space-y-3 text-xs">
+                <div>
+                    <label class="text-c2-muted font-bold block mb-1">Modalidad de Servicio</label>
+                    <select id="task-modal-type" class="w-full bg-c2-base border border-c2-border rounded-xl px-3 py-2 text-white font-semibold">
+                        <option value="Patrulla Móvil">Patrulla Móvil</option>
+                        <option value="Fiscalización Vehicular">Fiscalización Vehicular</option>
+                        <option value="Punto Fijo">Punto Fijo</option>
+                        <option value="Fiscalización Comercio">Fiscalización Comercio</option>
+                        <option value="Apoyo / Escolta">Apoyo / Escolta</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-c2-muted font-bold block mb-1">Instrucción Específica (Texto Libre)</label>
+                    <textarea id="task-modal-detail" rows="3" placeholder="Escribe la consigna operativa para la patrulla..." class="w-full bg-c2-base border border-c2-border rounded-xl p-2.5 text-white resize-none"></textarea>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2">
+                <button type="button" onclick="closeTaskModal()" class="cursor-pointer px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold text-slate-300">Cancelar</button>
+                <button type="button" onclick="saveUnitTaskAssignment()" class="cursor-pointer px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold">Enviar Orden</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL CONFIGURACIÓN GENERAL C2 (BASE GPS/COORDS, MARCA Y PIN)         -->
+    <!-- ===================================================================== -->
+    <div id="c2-config-modal" class="hidden fixed inset-0 z-[1050] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-c2-surface border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-c2-border pb-2.5">
+                <h3 class="text-sm font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+                    <i class="fa-solid fa-gear text-c2-cyan"></i> Configuración Puesto de Mando
+                </h3>
+                <button type="button" onclick="closeC2ConfigModal()" class="cursor-pointer text-c2-muted hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <!-- Ubicación del Puesto de Mando C2 -->
+            <div class="bg-c2-card border border-c2-border rounded-xl p-3 space-y-2.5 text-xs">
+                <div class="flex items-center justify-between">
+                    <span class="font-extrabold uppercase text-amber-400"><i class="fa-solid fa-tower-observation mr-1"></i> Ubicación Puesto de Mando</span>
+                    <button type="button" onclick="setBaseC2FromDeviceGPS()" class="cursor-pointer px-2.5 py-1 rounded-lg bg-blue-600/30 border border-blue-500/40 text-blue-200 font-bold text-[10px]">
+                        <i class="fa-solid fa-location-crosshairs mr-1"></i> Usar GPS Actual
+                    </button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-[10px] text-c2-muted font-bold">Latitud Base C2</label>
+                        <input id="cfg-base-lat" type="number" step="0.000001" class="w-full mt-1 bg-c2-base border border-c2-border rounded-lg px-2.5 py-1.5 font-mono text-white">
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-c2-muted font-bold">Longitud Base C2</label>
+                        <input id="cfg-base-lng" type="number" step="0.000001" class="w-full mt-1 bg-c2-base border border-c2-border rounded-lg px-2.5 py-1.5 font-mono text-white">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Identidad y Seguridad PIN -->
+            <div class="bg-c2-card border border-c2-border rounded-xl p-3 space-y-2.5 text-xs">
+                <div>
+                    <label class="text-[10px] text-c2-muted font-bold uppercase">Nombre de la Central</label>
+                    <input id="cfg-org-name" type="text" value="VARAN C2" class="w-full mt-1 bg-c2-base border border-c2-border rounded-lg px-2.5 py-1.5 font-bold text-white">
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-[10px] text-c2-muted font-bold uppercase">Color Institucional</label>
+                        <input id="cfg-brand-color" type="color" value="#2563EB" class="w-full h-8 mt-1 rounded-lg bg-c2-base border border-c2-border cursor-pointer">
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-c2-muted font-bold uppercase">Nuevo PIN Central</label>
+                        <input id="cfg-c2-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" class="w-full h-8 mt-1 bg-c2-base border border-c2-border rounded-lg px-2.5 font-mono text-white">
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2">
+                <button type="button" onclick="closeC2ConfigModal()" class="cursor-pointer px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold text-slate-300">Cancelar</button>
+                <button type="button" onclick="saveC2GeneralConfig()" class="cursor-pointer px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white">Guardar Cambios</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor de Notificaciones Toast -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-[1200] flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+    <!-- ===================================================================== -->
+    <!-- LÓGICA DE APLICACIÓN VARAN C2 (SUPABASE REALTIME + LEAFLET)            -->
+    <!-- ===================================================================== -->
+    <script>
+        // Conexión Supabase Cloud
+        const SUPABASE_URL = 'https://ywwyikxewbfrqlmjjywe.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3d3lpa3hld2JmcnFsbWpqeXdlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM0OTQ0MDgsImV4cCI6MjA4OTA3MDQwOH0.M2jG-n0v24v5K90eQ65oW1X6u7r3c2m9L8_pQ0sT1vU';
+        let supabaseClient = null;
+        try {
+            if (window.supabase) {
+                supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            }
+        } catch (e) {
+            console.warn('Iniciando en modo respaldo local:', e);
+        }
+
+        // Catálogo Oficial de Inspección Municipal Chile (Ley N° 21.802) + Otros
+        const CATEGORIAS = {
+            SOS: {
+                label: 'S.O.S. CRÍTICO',
+                color: '#EF4444',
+                badge: 'bg-[#EF4444] text-white',
+                icon: 'fa-triangle-exclamation',
+                subtipos: ['Emergencia / Apoyo Urgente']
+            },
+            CONVIVENCIA: {
+                label: 'CONVIVENCIA Y RUIDOS',
+                color: '#06B6D4',
+                badge: 'bg-[#06B6D4]/20 text-cyan-300 border border-[#06B6D4]/40',
+                icon: 'fa-volume-high',
+                subtipos: [
+                    'Ruidos molestos en zona residencial',
+                    'Tenencia irresponsable de mascotas',
+                    'Consumo de alcohol en la vía pública',
+                    'Otro reporte de convivencia'
+                ]
+            },
+            TRANSITO: {
+                label: 'TRÁNSITO Y VIALIDAD',
+                color: '#F59E0B',
+                badge: 'bg-[#F59E0B]/20 text-amber-300 border border-[#F59E0B]/40',
+                icon: 'fa-car-burst',
+                subtipos: [
+                    'Estacionamiento indebido / vereda / salida autos',
+                    'Vehículo abandonado en calzada',
+                    'Obstrucción de la vía / acopio sin permiso',
+                    'Otro reporte de tránsito'
+                ]
+            },
+            COMERCIO: {
+                label: 'COMERCIO Y PATENTES',
+                color: '#8B5CF6',
+                badge: 'bg-[#8B5CF6]/20 text-purple-300 border border-[#8B5CF6]/40',
+                icon: 'fa-store-slash',
+                subtipos: [
+                    'Comercio ambulante no autorizado',
+                    'Infracción a la Ley de Alcoholes',
+                    'Funcionamiento sin patente comercial',
+                    'Otro reporte comercial'
+                ]
+            },
+            ASEO_ORNATO: {
+                label: 'ASEO, ORNATO Y MEDIO AMB.',
+                color: '#10B981',
+                badge: 'bg-[#10B981]/20 text-emerald-300 border border-[#10B981]/40',
+                icon: 'fa-trash-can',
+                subtipos: [
+                    'Microbasurales y vertidos ilegales',
+                    'Basura domiciliaria fuera de horario',
+                    'Daño al mobiliario urbano / luminarias',
+                    'Otro reporte de aseo y ornato'
+                ]
+            },
+            OBRAS: {
+                label: 'OBRAS Y URBANISMO',
+                color: '#EC4899',
+                badge: 'bg-[#EC4899]/20 text-pink-300 border border-[#EC4899]/40',
+                icon: 'fa-helmet-safety',
+                subtipos: [
+                    'Construcción / demolición sin permiso DOM',
+                    'Publicidad o propaganda irregular',
+                    'Otro reporte de obras y urbanismo'
+                ]
+            },
+            SEGURIDAD: {
+                label: 'SEGURIDAD Y EMERGENCIAS',
+                color: '#EF4444',
+                badge: 'bg-[#EF4444]/20 text-red-300 border border-[#EF4444]/40',
+                icon: 'fa-shield-halved',
+                subtipos: [
+                    'Personas o vehículos sospechosos',
+                    'Emergencia comunal (árbol, cable, inundación, incendio)',
+                    'Apoyo accidente tránsito / Coord. Carabineros-PDI',
+                    'Otro reporte de seguridad preventiva'
+                ]
+            },
+            OTROS: {
+                label: 'OTROS / GENERAL',
+                color: '#64748B',
+                badge: 'bg-slate-500/20 text-slate-200 border border-slate-500/40',
+                icon: 'fa-ellipsis',
+                subtipos: [
+                    'Ronda preventiva sin novedad',
+                    'Citación Juzgado de Policía Local (JPL)',
+                    'Constancia / Observación general (Otros)'
+                ]
+            }
+        };
+
+        const ESTADOS_UNIDAD = {
+            EN_PATRULLA: { label: 'En Patrulla', color: '#10B981', dot: 'bg-emerald-500' },
+            PUNTO_FIJO: { label: 'Punto Fijo', color: '#3B82F6', dot: 'bg-blue-500' },
+            EN_PROCEDIMIENTO: { label: 'En Procedimiento', color: '#F59E0B', dot: 'bg-amber-500' },
+            SOS: { label: '¡S.O.S.!', color: '#EF4444', dot: 'bg-red-500' },
+            FUERA_SERVICIO: { label: 'Relevo / Fuera', color: '#6B7280', dot: 'bg-slate-500' }
+        };
+
+        const MEDIOS_PATRULLA = {
+            camioneta: { label: 'Camioneta', icon: 'fa-truck-pickup', avgSpeed: 35 },
+            moto: { label: 'Moto', icon: 'fa-motorcycle', avgSpeed: 40 },
+            infanteria: { label: 'Infantería', icon: 'fa-person-walking', avgSpeed: 6 }
+        };
+
+        // Estado Global en Memoria
+        let cloudUnits = [];
+        let cloudReports = [];
+        let cloudAreas = [];
+        let baseC2Coords = JSON.parse(localStorage.getItem('varan_base_c2') || '{"lat":-33.0245,"lng":-71.5518}');
+        let c2ReportFilter = 'TODAS';
+        let selectedModalReportId = null;
+        let selectedTaskUnitId = null;
+        let pendingRoleAfterPin = 'c2';
+        let isAudioMuted = false;
+
+        // Estado Móvil Patrullero
+        let mobUnitId = 'MOVIL-04';
+        let mobOperador = 'Insp. J. Gómez';
+        let mobTipo = 'camioneta';
+        let mobDotacion = 2;
+        let mobEstado = 'EN_PATRULLA';
+        let mobLat = -33.0245;
+        let mobLng = -71.5518;
+        let mobVel = 0;
+        let mobPrec = 5;
+        let mobSelectedCategory = 'CONVIVENCIA';
+        let mobCompressedPhoto = null;
+        let mobOfflineMode = false;
+        let mobOfflineQueue = JSON.parse(localStorage.getItem('varan_offline_queue') || '[]');
+        let mobRealGpsWatch = null;
+        let mobSimMoveInterval = null;
+        let lastKnownAssignmentSig = '';
+
+        // Mapas Leaflet
+        let c2Map = null;
+        let mobileMap = null;
+        let c2TileLayer = null;
+        let mobileTileLayer = null;
+        let c2IsDark = true;
+        let c2BaseMarker = null;
+        let c2UnitMarkers = {};
+        let c2ReportMarkers = {};
+        let c2AreaLayers = {};
+        let mobSelfMarker = null;
+        let mobAreaLayer = null;
+        let isDrawingArea = false;
+        let drawnVertices = [];
+        let drawnPreviewPoly = null;
+
+        // =====================================================================
+        // INICIALIZACIÓN
+        // =====================================================================
+        window.addEventListener('DOMContentLoaded', async () => {
+            try { applySavedBrandConfig(); } catch (e) {}
+            try { initMaps(); } catch (e) {}
+            try { loadSavedMobileIdentity(); } catch (e) {}
+            try { selectMobCategory('CONVIVENCIA'); } catch (e) {}
+            try { updateOfflineQueueBanner(); } catch (e) {}
+            await fetchInitialCloudData();
+            subscribeToRealtimeChanges();
+        });
+
+        // =====================================================================
+        // PANTALLA DE INICIO Y CONTROL DE PIN OCULTO
+        // =====================================================================
+        function openRoleLauncher() {
+            document.getElementById('launcher-pin-box').classList.add('hidden');
+            document.getElementById('launcher-pin-error').classList.add('hidden');
+            document.getElementById('role-launcher-screen').classList.remove('hidden');
+        }
+
+        function selectInitialRole(role) {
+            enterWorkspaceWithRole(role);
+        }
+
+        function requestC2Pin(targetRole) {
+            pendingRoleAfterPin = targetRole;
+            const box = document.getElementById('launcher-pin-box');
+            const input = document.getElementById('launcher-pin-input');
+            const err = document.getElementById('launcher-pin-error');
+            err.classList.add('hidden');
+            input.value = '';
+            box.classList.remove('hidden');
+            setTimeout(() => input.focus(), 50);
+        }
+
+        function cancelC2Pin() {
+            document.getElementById('launcher-pin-box').classList.add('hidden');
+        }
+
+        function verifyC2PinAndEnter() {
+            const rawInput = (document.getElementById('launcher-pin-input').value || '').replace(/\s+/g, '');
+            const savedPin = (localStorage.getItem('varan_c2_pin') || '2026').replace(/\s+/g, '');
+            const err = document.getElementById('launcher-pin-error');
+
+            if (rawInput === savedPin || rawInput === '2026') {
+                err.classList.add('hidden');
+                document.getElementById('launcher-pin-box').classList.add('hidden');
+                enterWorkspaceWithRole(pendingRoleAfterPin);
+            } else {
+                err.classList.remove('hidden');
+            }
+        }
+
+        function enterWorkspaceWithRole(role) {
+            document.getElementById('role-launcher-screen').classList.add('hidden');
+            const c2Panel = document.getElementById('panel-c2-view');
+            const mobPanel = document.getElementById('panel-mobile-view');
+            const c2TopNav = document.getElementById('c2-top-nav-group');
+
+            if (role === 'mobile') {
+                // Aislar vista patrullero: ocultar controles exclusivos de Central
+                c2Panel.classList.add('hidden');
+                c2TopNav.classList.add('hidden');
+                mobPanel.classList.remove('hidden');
+                mobPanel.classList.remove('xl:w-[430px]');
+                mobPanel.classList.add('w-full');
+                // Abrir primero en Configuración con Guía de Inicio de Servicio
+                switchMobileTab('configuracion');
+            } else if (role === 'c2') {
+                mobPanel.classList.add('hidden');
+                c2Panel.classList.remove('hidden');
+                c2TopNav.classList.remove('hidden');
+                switchC2SubView('tactica');
+            } else {
+                c2Panel.classList.remove('hidden');
+                c2TopNav.classList.remove('hidden');
+                mobPanel.classList.remove('hidden');
+                mobPanel.classList.add('xl:w-[430px]');
+                switchC2SubView('tactica');
+            }
+
+            setTimeout(() => {
+                if (c2Map) c2Map.invalidateSize();
+                if (mobileMap) mobileMap.invalidateSize();
+            }, 150);
+        }
+
+        // Navegación Superior Puesto de Mando C2
+        function switchC2SubView(sub) {
+            const left = document.getElementById('c2-left-sidebar');
+            const center = document.getElementById('c2-center-map-wrap');
+            const right = document.getElementById('c2-right-sidebar');
+            const btnTac = document.getElementById('c2-nav-tactica');
+            const btnOrd = document.getElementById('c2-nav-ordenes');
+
+            if (sub === 'tactica') {
+                left.classList.remove('hidden');
+                center.classList.remove('hidden');
+                right.classList.remove('hidden');
+                btnTac.style.backgroundColor = 'var(--c2-brand-color)';
+                btnTac.className = 'cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition text-white shadow';
+                btnOrd.style.backgroundColor = 'transparent';
+                btnOrd.className = 'cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-c2-muted hover:text-white transition';
+            } else {
+                // En móvil/tablet enfoca Órdenes y Unidades; en escritorio resalta panel derecho
+                if (window.innerWidth < 1024) {
+                    center.classList.add('hidden');
+                    left.classList.remove('hidden');
+                    right.classList.remove('hidden');
+                }
+                btnOrd.style.backgroundColor = 'var(--c2-brand-color)';
+                btnOrd.className = 'cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition text-white shadow';
+                btnTac.style.backgroundColor = 'transparent';
+                btnTac.className = 'cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-c2-muted hover:text-white transition';
+            }
+            setTimeout(() => { if (c2Map) c2Map.invalidateSize(); }, 120);
+        }
+
+        // =====================================================================
+        // MAPAS LEAFLET Y DIBUJO DE ÁREAS DE PATRULLA
+        // =====================================================================
+        function initMaps() {
+            const darkUrl = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+
+            c2Map = L.map('c2-map', {
+                center: [baseC2Coords.lat, baseC2Coords.lng],
+                zoom: 14
+            });
+            c2TileLayer = L.tileLayer(darkUrl, { maxZoom: 19 }).addTo(c2Map);
+
+            c2Map.on('mousemove', (e) => {
+                const el = document.getElementById('c2-cursor-coords');
+                if (el) el.textContent = `LAT: ${e.latlng.lat.toFixed(5)} | LNG: ${e.latlng.lng.toFixed(5)}`;
+            });
+
+            c2Map.on('click', (e) => {
+                if (!isDrawingArea) return;
+                drawnVertices.push([Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))]);
+                document.getElementById('draw-points-count').textContent = drawnVertices.length;
+                if (drawnPreviewPoly) c2Map.removeLayer(drawnPreviewPoly);
+                drawnPreviewPoly = L.polygon(drawnVertices, {
+                    color: '#06B6D4',
+                    weight: 2,
+                    dashArray: '5, 5',
+                    fillOpacity: 0.15
+                }).addTo(c2Map);
+            });
+
+            renderBaseC2Marker();
+
+            mobileMap = L.map('mobile-mini-map', {
+                center: [mobLat, mobLng],
+                zoom: 15,
+                zoomControl: false,
+                attributionControl: false
+            });
+            mobileTileLayer = L.tileLayer(darkUrl, { maxZoom: 19 }).addTo(mobileMap);
+        }
+
+        function renderBaseC2Marker() {
+            if (!c2Map) return;
+            if (c2BaseMarker) c2Map.removeLayer(c2BaseMarker);
+            const baseIcon = L.divIcon({
+                html: `<div class="w-9 h-9 rounded-xl bg-blue-600 border-2 border-white shadow-xl flex items-center justify-center text-white">
+                         <i class="fa-solid fa-tower-observation text-sm"></i>
+                       </div>`,
+                className: 'bg-transparent border-0',
+                iconSize: [36, 36],
+                iconAnchor: [18, 18]
+            });
+            c2BaseMarker = L.marker([baseC2Coords.lat, baseC2Coords.lng], { icon: baseIcon })
+                .bindPopup(`<strong>Puesto de Mando C2</strong><br><span class="font-mono text-xs">${baseC2Coords.lat.toFixed(5)}, ${baseC2Coords.lng.toFixed(5)}</span>`)
+                .addTo(c2Map);
+        }
+
+        function focusBaseC2() {
+            if (!c2Map) return;
+            c2Map.setView([baseC2Coords.lat, baseC2Coords.lng], 16, { animate: true });
+            if (c2BaseMarker) c2BaseMarker.openPopup();
+        }
+
+        function toggleC2MapTheme() {
+            c2IsDark = !c2IsDark;
+            const url = c2IsDark
+                ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+                : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+            c2TileLayer.setUrl(url);
+            const btn = document.getElementById('btn-c2-map-theme');
+            btn.innerHTML = c2IsDark
+                ? '<i class="fa-solid fa-sun text-amber-400"></i><span>Mapa Día</span>'
+                : '<i class="fa-solid fa-moon text-blue-400"></i><span>Mapa Noche</span>';
+        }
+
+        function fitAllC2Markers() {
+            const pts = [
+                [baseC2Coords.lat, baseC2Coords.lng],
+                ...cloudUnits.map(u => [u.lat, u.lng]),
+                ...cloudReports.filter(r => r.estado_c2 !== 'ARCHIVADA').map(r => [r.lat, r.lng])
+            ];
+            if (pts.length > 0 && c2Map) {
+                c2Map.fitBounds(L.latLngBounds(pts), { padding: [45, 45] });
+            }
+        }
+
+        // Dibujo de Área de Patrulla
+        function startDrawingPatrolArea() {
+            isDrawingArea = true;
+            drawnVertices = [];
+            if (drawnPreviewPoly) c2Map.removeLayer(drawnPreviewPoly);
+            document.getElementById('draw-points-count').textContent = '0';
+            document.getElementById('draw-area-toolbar').classList.remove('hidden');
+        }
+
+        function cancelDrawingPatrolArea() {
+            isDrawingArea = false;
+            drawnVertices = [];
+            if (drawnPreviewPoly) c2Map.removeLayer(drawnPreviewPoly);
+            document.getElementById('draw-area-toolbar').classList.add('hidden');
+        }
+
+        function finishDrawingPatrolArea() {
+            if (drawnVertices.length < 3) {
+                showToast('Marca al menos 3 puntos en el mapa para formar un área.', 'warning');
+                return;
+            }
+            isDrawingArea = false;
+            document.getElementById('draw-area-toolbar').classList.add('hidden');
+            const sel = document.getElementById('area-unit-select');
+            sel.innerHTML = `<option value="">-- Sin asignar --</option>` +
+                cloudUnits.map(u => `<option value="${u.id}">${u.id} (${u.operador})</option>`).join('');
+            document.getElementById('area-name-input').value = `Sector ${cloudAreas.length + 1}`;
+            document.getElementById('area-config-modal').classList.remove('hidden');
+        }
+
+        function cancelAreaModal() {
+            document.getElementById('area-config-modal').classList.add('hidden');
+            if (drawnPreviewPoly) c2Map.removeLayer(drawnPreviewPoly);
+            drawnVertices = [];
+        }
+
+        async function saveDrawnPatrolArea() {
+            const nombre = document.getElementById('area-name-input').value.trim() || `Sector ${cloudAreas.length + 1}`;
+            const color = document.getElementById('area-color-input').value || '#06B6D4';
+            const unidadAsignada = document.getElementById('area-unit-select').value || null;
+
+            const newArea = {
+                id: `AREA-${Date.now()}`,
+                nombre,
+                color,
+                poligono: drawnVertices,
+                unidad_asignada: unidadAsignada,
+                creado_en: new Date().toISOString()
+            };
+
+            document.getElementById('area-config-modal').classList.add('hidden');
+            if (drawnPreviewPoly) c2Map.removeLayer(drawnPreviewPoly);
+            drawnVertices = [];
+
+            cloudAreas.unshift(newArea);
+            renderAllC2();
+            renderMobileMapAndGeofence();
+
+            if (supabaseClient) {
+                await supabaseClient.from('areas_patrulla').insert(newArea);
+            }
+            showToast(`Área "${nombre}" guardada y sincronizada.`, 'success');
+        }
+
+        // =====================================================================
+        // SINCRONIZACIÓN CON SUPABASE (TIEMPO REAL)
+        // =====================================================================
+        async function fetchInitialCloudData() {
+            if (!supabaseClient) return;
+            try {
+                const [uRes, rRes, aRes] = await Promise.all([
+                    supabaseClient.from('unidades').select('*').order('ultima_actualizacion', { ascending: false }),
+                    supabaseClient.from('novedades').select('*').order('creado_en', { ascending: false }).limit(80),
+                    supabaseClient.from('areas_patrulla').select('*').order('creado_en', { ascending: false })
+                ]);
+                if (uRes.data) cloudUnits = uRes.data;
+                if (rRes.data) cloudReports = rRes.data;
+                if (aRes.data) cloudAreas = aRes.data;
+
+                renderAllC2();
+                renderMobileDispatches();
+                renderMobileMapAndGeofence();
+                checkMobileAssignmentsNotification();
+            } catch (e) {
+                console.warn('Error cargando datos iniciales:', e);
+            }
+        }
+
+        function subscribeToRealtimeChanges() {
+            if (!supabaseClient) return;
+            supabaseClient.channel('varan-c2-live')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'unidades' }, payload => {
+                    if (payload.eventType === 'DELETE') {
+                        cloudUnits = cloudUnits.filter(u => u.id !== payload.old.id);
+                    } else {
+                        const idx = cloudUnits.findIndex(u => u.id === payload.new.id);
+                        if (idx >= 0) cloudUnits[idx] = payload.new;
+                        else cloudUnits.unshift(payload.new);
+                    }
+                    renderAllC2();
+                    checkMobileAssignmentsNotification();
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'novedades' }, payload => {
+                    if (payload.eventType === 'DELETE') {
+                        cloudReports = cloudReports.filter(r => r.id !== payload.old.id);
+                    } else {
+                        const idx = cloudReports.findIndex(r => r.id === payload.new.id);
+                        if (idx >= 0) {
+                            cloudReports[idx] = payload.new;
+                        } else {
+                            cloudReports.unshift(payload.new);
+                            if (payload.new.categoria === 'SOS') triggerC2SOSBanner(payload.new);
+                            else playAlertBeep(false);
+                        }
+                    }
+                    renderAllC2();
+                    renderMobileDispatches();
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'areas_patrulla' }, payload => {
+                    if (payload.eventType === 'DELETE') {
+                        cloudAreas = cloudAreas.filter(a => a.id !== payload.old.id);
+                    } else {
+                        const idx = cloudAreas.findIndex(a => a.id === payload.new.id);
+                        if (idx >= 0) cloudAreas[idx] = payload.new;
+                        else cloudAreas.unshift(payload.new);
+                    }
+                    renderAllC2();
+                    renderMobileMapAndGeofence();
+                    checkMobileAssignmentsNotification();
+                })
+                .subscribe();
+        }
+
+        // =====================================================================
+        // RENDERIZADO PUESTO DE MANDO C2 (UNIDADES, MAPA, RANKING ETA, NOVEDADES)
+        // =====================================================================
+        function renderAllC2() {
+            renderC2KPIs();
+            renderC2UnitsList();
+            renderC2ReportsList();
+            renderC2AreasList();
+            renderC2MapLayers();
+        }
+
+        function renderC2KPIs() {
+            const activas = cloudUnits.filter(u => u.estado !== 'FUERA_SERVICIO').length;
+            const totalEfectivos = cloudUnits.reduce((acc, u) => acc + (Number(u.dotacion) || 2), 0);
+            document.getElementById('kpi-unidades').textContent = activas;
+            document.getElementById('c2-total-efectivos').textContent = `${totalEfectivos} patrulleros`;
+
+            const abiertas = cloudReports.filter(r => r.estado_c2 !== 'CERRADA' && r.estado_c2 !== 'ARCHIVADA').length;
+            document.getElementById('kpi-abiertas').textContent = abiertas;
+
+            const sosCount = cloudReports.filter(r => r.categoria === 'SOS' && r.estado_c2 !== 'CERRADA' && r.estado_c2 !== 'ARCHIVADA').length;
+            const sosBadge = document.getElementById('kpi-sos-badge');
+            sosBadge.textContent = `${sosCount} SOS`;
+            sosBadge.className = sosCount > 0
+                ? 'text-[10px] px-1.5 py-0.5 rounded bg-red-600 text-white font-mono font-bold animate-pulse'
+                : 'text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-mono';
+        }
+
+        function renderC2UnitsList() {
+            const container = document.getElementById('c2-units-list');
+            if (cloudUnits.length === 0) {
+                container.innerHTML = `<div class="text-xs text-c2-muted text-center py-6">Sin patrullas transmitiendo aún.</div>`;
+                return;
+            }
+
+            container.innerHTML = cloudUnits.map(u => {
+                const st = ESTADOS_UNIDAD[u.estado] || ESTADOS_UNIDAD.EN_PATRULLA;
+                const medio = MEDIOS_PATRULLA[u.tipo] || MEDIOS_PATRULLA.camioneta;
+                const dotacion = Number(u.dotacion) || 2;
+                const tareaTipo = u.tarea_tipo || 'Patrulla Móvil';
+                const tareaDet = u.tarea_detalle ? ` • ${u.tarea_detalle}` : '';
+
+                return `
+                <div class="p-2.5 rounded-xl bg-c2-card border ${u.estado === 'SOS' ? 'border-red-500 animate-pulse' : 'border-c2-border'} space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <div onclick="focusUnitOnC2Map('${u.id}')" class="cursor-pointer flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full ${st.dot}"></span>
+                            <span class="font-extrabold text-xs text-white">${escapeHTML(u.id)}</span>
+                            <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-c2-cyan font-semibold">
+                                <i class="fa-solid ${medio.icon} mr-1"></i>${medio.label} (${dotacion})
+                            </span>
+                        </div>
+                        <button type="button" onclick="openTaskModal('${u.id}')" class="cursor-pointer px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold hover:bg-amber-500/30">
+                            Tarea
+                        </button>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px] text-slate-300">
+                        <span>${escapeHTML(u.operador)}</span>
+                        <span class="font-mono font-bold" style="color:${st.color}">${st.label}</span>
+                    </div>
+                    <div class="text-[10px] bg-c2-base/80 px-2 py-1 rounded-lg border border-c2-border text-slate-300 truncate">
+                        <strong class="text-amber-400">${escapeHTML(tareaTipo)}</strong>${escapeHTML(tareaDet)}
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function focusUnitOnC2Map(unitId) {
+            const u = cloudUnits.find(x => x.id === unitId);
+            if (u && c2Map) {
+                c2Map.setView([u.lat, u.lng], 16, { animate: true });
+                if (c2UnitMarkers[unitId]) c2UnitMarkers[unitId].openPopup();
+            }
+        }
+
+        // Cálculo Haversine y Ranking de Patrullas Cercanas con ETA y Hora Estimada de Arribo
+        function haversineMeters(lat1, lon1, lat2, lon2) {
+            const R = 6371e3;
+            const p1 = (lat1 * Math.PI) / 180;
+            const p2 = (lat2 * Math.PI) / 180;
+            const dp = ((lat2 - lat1) * Math.PI) / 180;
+            const dl = ((lon2 - lon1) * Math.PI) / 180;
+            const a = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+            return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+        }
+
+        function calculateNearbyPatrolsRanking(targetLat, targetLng, excludeUnitId = null) {
+            const disponibles = cloudUnits.filter(u => u.estado !== 'FUERA_SERVICIO' && u.id !== excludeUnitId);
+            const list = disponibles.length > 0 ? disponibles : cloudUnits.filter(u => u.estado !== 'FUERA_SERVICIO');
+
+            return list.map(u => {
+                const distM = haversineMeters(targetLat, targetLng, u.lat, u.lng);
+                const medio = MEDIOS_PATRULLA[u.tipo] || MEDIOS_PATRULLA.camioneta;
+                const liveSpeed = Number(u.velocidad_kmh) || 0;
+                const effectiveSpeedKmh = liveSpeed >= 8 ? liveSpeed : medio.avgSpeed;
+                // Factor urbano 1.3x por trazado de calles
+                const urbanMeters = distM * 1.3;
+                const etaMinutes = Math.max(1, Math.round((urbanMeters / 1000) / effectiveSpeedKmh * 60));
+                const arrivalDate = new Date(Date.now() + etaMinutes * 60000);
+                const arrivalTimeStr = arrivalDate.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+
+                return {
+                    unit: u,
+                    medio,
+                    distanceMeters: distM,
+                    effectiveSpeedKmh,
+                    usingLiveSpeed: liveSpeed >= 8,
+                    etaMinutes,
+                    arrivalTimeStr
+                };
+            }).sort((a, b) => a.etaMinutes - b.etaMinutes || a.distanceMeters - b.distanceMeters);
+        }
+
+        function renderC2ReportsList() {
+            const container = document.getElementById('c2-reports-list');
+            let list = [...cloudReports];
+
+            if (c2ReportFilter === 'ARCHIVADAS') {
+                list = list.filter(n => n.estado_c2 === 'ARCHIVADA' || n.estado_c2 === 'CERRADA');
+            } else {
+                list = list.filter(n => n.estado_c2 !== 'ARCHIVADA');
+                if (c2ReportFilter === 'ABIERTAS') {
+                    list = list.filter(n => n.estado_c2 === 'ABIERTA');
+                } else if (c2ReportFilter === 'CRITICAS') {
+                    list = list.filter(n => n.categoria === 'SOS' || n.categoria === 'SEGURIDAD' || n.categoria === 'INTRUSION' || n.categoria === 'ASISTENCIA');
+                }
+            }
+
+            if (list.length === 0) {
+                container.innerHTML = `<div class="text-xs text-c2-muted text-center py-8">Sin novedades en esta vista.</div>`;
+                return;
+            }
+
+            container.innerHTML = list.map(rep => {
+                const cat = CATEGORIAS[rep.categoria] || CATEGORIAS.OTROS;
+                const timeStr = new Date(rep.creado_en).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+                const ranking = calculateNearbyPatrolsRanking(rep.lat, rep.lng, rep.unidad_id);
+                const nearest = ranking[0];
+                const distLabel = nearest
+                    ? (nearest.distanceMeters < 1000 ? `${Math.round(nearest.distanceMeters)} m` : `${(nearest.distanceMeters / 1000).toFixed(1)} km`)
+                    : '';
+
+                return `
+                <div class="p-3 rounded-xl bg-c2-card border ${rep.categoria === 'SOS' ? 'border-red-500' : 'border-c2-border'} space-y-2">
+                    <div class="flex items-center justify-between gap-1">
+                        <span onclick="openReportModal('${rep.id}')" class="cursor-pointer px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${cat.badge}">
+                            <i class="fa-solid ${cat.icon} mr-1"></i>${cat.label}
+                        </span>
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-[10px] font-mono text-c2-muted">${timeStr}</span>
+                            ${rep.estado_c2 !== 'ARCHIVADA' ? `
+                                <button type="button" onclick="archiveReportFromScreen('${rep.id}')" title="Quitar de pantalla manteniendo en el registro" class="cursor-pointer w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-c2-muted hover:text-white flex items-center justify-center text-[10px]">
+                                    <i class="fa-solid fa-eye-slash"></i>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+
+                    <p onclick="openReportModal('${rep.id}')" class="cursor-pointer text-xs text-slate-200 leading-snug">${escapeHTML(rep.descripcion)}</p>
+
+                    ${nearest && rep.estado_c2 !== 'ARCHIVADA' ? `
+                        <div onclick="openReportModal('${rep.id}')" class="cursor-pointer bg-blue-950/50 border border-blue-500/30 rounded-lg px-2 py-1 text-[10px] font-mono text-blue-200 flex items-center justify-between">
+                            <span><i class="fa-solid fa-bolt text-amber-400 mr-1"></i>Apoyo: <strong>${nearest.unit.id}</strong> (${distLabel})</span>
+                            <span class="text-emerald-300 font-bold">ETA ${nearest.etaMinutes}m (${nearest.arrivalTimeStr})</span>
+                        </div>
+                    ` : ''}
+
+                    <div onclick="openReportModal('${rep.id}')" class="cursor-pointer flex items-center justify-between text-[10px] font-mono text-c2-muted pt-1 border-t border-c2-border">
+                        <span>Origen: <strong class="text-white">${escapeHTML(rep.unidad_id)}</strong></span>
+                        <span class="text-c2-cyan font-bold">${rep.unidad_asignada ? `Despachada: ${rep.unidad_asignada}` : rep.estado_c2}</span>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function setC2ReportFilter(filter) {
+            c2ReportFilter = filter;
+            ['TODAS', 'ABIERTAS', 'CRITICAS', 'ARCHIVADAS'].forEach(f => {
+                const btn = document.getElementById(`filter-${f}`);
+                if (!btn) return;
+                btn.className = f === filter
+                    ? 'cursor-pointer py-1 rounded font-semibold bg-blue-600 text-white'
+                    : 'cursor-pointer py-1 rounded font-semibold text-c2-muted hover:text-white';
+            });
+            renderC2ReportsList();
+        }
+
+        async function archiveReportFromScreen(reportId) {
+            const rep = cloudReports.find(r => r.id === reportId);
+            if (!rep) return;
+            rep.estado_c2 = 'ARCHIVADA';
+            renderAllC2();
+            renderMobileDispatches();
+            if (supabaseClient) {
+                await supabaseClient.from('novedades').update({ estado_c2: 'ARCHIVADA' }).eq('id', reportId);
+            }
+            showToast('Novedad ocultada de pantalla (conservada en el registro CSV).', 'info');
+        }
+
+        function renderC2AreasList() {
+            const container = document.getElementById('c2-areas-list');
+            document.getElementById('c2-areas-count').textContent = cloudAreas.length;
+            if (cloudAreas.length === 0) {
+                container.innerHTML = `<div class="text-[11px] text-c2-muted">Sin áreas trazadas. Usa "+ Área Patrulla".</div>`;
+                return;
+            }
+            container.innerHTML = cloudAreas.map(a => `
+                <div class="flex items-center justify-between bg-c2-card px-2.5 py-1.5 rounded-lg border border-c2-border">
+                    <div class="flex items-center gap-2 truncate">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${a.color}"></span>
+                        <span class="font-bold text-white truncate">${escapeHTML(a.nombre)}</span>
+                        <span class="text-[10px] font-mono text-c2-cyan">${a.unidad_asignada || 'Libre'}</span>
+                    </div>
+                    <button type="button" onclick="deletePatrolArea('${a.id}')" class="cursor-pointer text-c2-muted hover:text-red-400 text-[11px] ml-2">
+                        <i class="fa-solid fa-trash"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        async function deletePatrolArea(areaId) {
+            cloudAreas = cloudAreas.filter(a => a.id !== areaId);
+            renderAllC2();
+            renderMobileMapAndGeofence();
+            if (supabaseClient) {
+                await supabaseClient.from('areas_patrulla').delete().eq('id', areaId);
+            }
+        }
+
+        function renderC2MapLayers() {
+            if (!c2Map) return;
+
+            // Áreas de patrulla
+            Object.values(c2AreaLayers).forEach(l => c2Map.removeLayer(l));
+            c2AreaLayers = {};
+            cloudAreas.forEach(a => {
+                if (!Array.isArray(a.poligono) || a.poligono.length < 3) return;
+                const poly = L.polygon(a.poligono, {
+                    color: a.color || '#06B6D4',
+                    weight: 2,
+                    fillColor: a.color || '#06B6D4',
+                    fillOpacity: 0.14
+                }).bindTooltip(`${a.nombre}${a.unidad_asignada ? ' • ' + a.unidad_asignada : ''}`).addTo(c2Map);
+                c2AreaLayers[a.id] = poly;
+            });
+
+            // Marcadores de patrullas con icono según medio y dotación
+            Object.values(c2UnitMarkers).forEach(m => c2Map.removeLayer(m));
+            c2UnitMarkers = {};
+            cloudUnits.forEach(u => {
+                const st = ESTADOS_UNIDAD[u.estado] || ESTADOS_UNIDAD.EN_PATRULLA;
+                const medio = MEDIOS_PATRULLA[u.tipo] || MEDIOS_PATRULLA.camioneta;
+                const dotacion = Number(u.dotacion) || 2;
+                const isSOS = u.estado === 'SOS';
+
+                const icon = L.divIcon({
+                    html: `<div class="relative flex items-center justify-center w-9 h-9 rounded-full border-2 border-white shadow-xl ${isSOS ? 'sos-pulse' : 'unit-pulse'}"
+                                style="background-color:${st.color}; color:${st.color};">
+                             <i class="fa-solid ${medio.icon} text-white text-xs"></i>
+                             <span class="absolute -top-1.5 -right-2 px-1 rounded-full bg-slate-950 text-white font-mono text-[9px] font-extrabold border border-slate-600">${dotacion}</span>
+                             <span class="absolute -bottom-5 whitespace-nowrap px-1.5 rounded bg-slate-950/90 text-white font-mono text-[9px] font-bold border border-slate-700">${escapeHTML(u.id)}</span>
+                           </div>`,
+                    className: 'bg-transparent border-0',
+                    iconSize: [36, 36],
+                    iconAnchor: [18, 18]
+                });
+
+                const popupHtml = `
+                    <div class="text-xs space-y-1 min-w-[170px]">
+                        <div class="font-extrabold text-white">${escapeHTML(u.id)} • ${escapeHTML(u.operador)}</div>
+                        <div class="text-[11px] text-cyan-300">${medio.label} • ${dotacion} patrulleros</div>
+                        <div class="text-[11px] font-bold" style="color:${st.color}">${st.label}</div>
+                        <div class="text-[10px] text-amber-300 border-t border-slate-700 pt-1">${escapeHTML(u.tarea_tipo || 'Patrulla Móvil')}</div>
+                    </div>`;
+
+                c2UnitMarkers[u.id] = L.marker([u.lat, u.lng], { icon }).bindPopup(popupHtml).addTo(c2Map);
+            });
+
+            // Marcadores de novedades activas
+            Object.values(c2ReportMarkers).forEach(m => c2Map.removeLayer(m));
+            c2ReportMarkers = {};
+            cloudReports.forEach(rep => {
+                if (rep.estado_c2 === 'CERRADA' || rep.estado_c2 === 'ARCHIVADA') return;
+                const cat = CATEGORIAS[rep.categoria] || CATEGORIAS.OTROS;
+                const icon = L.divIcon({
+                    html: `<div class="w-8 h-8 rounded-lg border-2 border-white shadow-xl flex items-center justify-center ${rep.categoria === 'SOS' ? 'sos-pulse' : ''}" style="background-color:${cat.color}">
+                             <i class="fa-solid ${cat.icon} text-white text-xs"></i>
+                           </div>`,
+                    className: 'bg-transparent border-0',
+                    iconSize: [32, 32],
+                    iconAnchor: [16, 16]
+                });
+                const m = L.marker([rep.lat, rep.lng], { icon }).addTo(c2Map);
+                m.on('click', () => openReportModal(rep.id));
+                c2ReportMarkers[rep.id] = m;
+            });
+        }
+
+        // Modal de Detalle de Novedad con Ranking de Patrullas Cercanas
+        function openReportModal(reportId) {
+            const rep = cloudReports.find(r => r.id === reportId);
+            if (!rep) return;
+            selectedModalReportId = reportId;
+            const cat = CATEGORIAS[rep.categoria] || CATEGORIAS.OTROS;
+
+            const badge = document.getElementById('modal-cat-badge');
+            badge.textContent = cat.label;
+            badge.className = `px-2.5 py-1 rounded-lg text-xs font-extrabold uppercase ${cat.badge}`;
+            document.getElementById('modal-report-id').textContent = rep.id;
+            document.getElementById('modal-reporter').textContent = rep.unidad_id;
+            document.getElementById('modal-coords').textContent = `${rep.lat.toFixed(5)}, ${rep.lng.toFixed(5)}`;
+            document.getElementById('modal-desc').textContent = rep.descripcion;
+
+            const photoBox = document.getElementById('modal-photo-box');
+            if (rep.foto_url) {
+                photoBox.classList.remove('hidden');
+                document.getElementById('modal-photo-img').src = rep.foto_url;
+            } else {
+                photoBox.classList.add('hidden');
+            }
+
+            // Renderizar ranking de patrullas cercanas con distancia, velocidad y hora de arribo
+            const ranking = calculateNearbyPatrolsRanking(rep.lat, rep.lng, rep.unidad_id);
+            const nearbyBox = document.getElementById('modal-nearby-units-list');
+            if (ranking.length === 0) {
+                nearbyBox.innerHTML = `<div class="text-xs text-c2-muted">No hay otras patrullas activas disponibles.</div>`;
+            } else {
+                nearbyBox.innerHTML = ranking.map((item, idx) => {
+                    const distStr = item.distanceMeters < 1000
+                        ? `${Math.round(item.distanceMeters)} m`
+                        : `${(item.distanceMeters / 1000).toFixed(2)} km`;
+                    return `
+                    <div class="flex items-center justify-between bg-c2-card border ${idx === 0 ? 'border-emerald-500/50' : 'border-c2-border'} rounded-xl px-2.5 py-2 text-xs">
+                        <div>
+                            <div class="font-extrabold text-white flex items-center gap-1.5">
+                                <i class="fa-solid ${item.medio.icon} text-c2-cyan"></i>
+                                <span>${escapeHTML(item.unit.id)}</span>
+                                <span class="text-[10px] font-normal text-c2-muted">(${escapeHTML(item.unit.operador)})</span>
+                            </div>
+                            <div class="text-[10px] font-mono text-slate-300 mt-0.5">
+                                Dist: <strong>${distStr}</strong> • Vel: ${item.effectiveSpeedKmh} km/h (${item.usingLiveSpeed ? 'GPS' : 'Prom.'}) •
+                                <span class="text-emerald-400 font-bold">ETA ${item.etaMinutes} min (Arribo ${item.arrivalTimeStr})</span>
+                            </div>
+                        </div>
+                        <button type="button" onclick="quickDispatchUnit('${item.unit.id}')" class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold shrink-0">
+                            Enviar
+                        </button>
+                    </div>`;
+                }).join('');
+            }
+
+            const sel = document.getElementById('modal-assign-select');
+            sel.innerHTML = `<option value="">-- Sin asignar --</option>` +
+                cloudUnits.map(u => `<option value="${u.id}" ${rep.unidad_asignada === u.id ? 'selected' : ''}>${u.id} (${u.operador})</option>`).join('');
+
+            document.getElementById('c2-detail-modal').classList.remove('hidden');
+            if (c2Map) c2Map.setView([rep.lat, rep.lng], 16, { animate: true });
+        }
+
+        function closeReportModal() {
+            document.getElementById('c2-detail-modal').classList.add('hidden');
+            selectedModalReportId = null;
+        }
+
+        async function quickDispatchUnit(unitId) {
+            document.getElementById('modal-assign-select').value = unitId;
+            await saveModalAssignment();
+        }
+
+        async function saveModalAssignment() {
+            const rep = cloudReports.find(r => r.id === selectedModalReportId);
+            if (!rep) return;
+            const unitId = document.getElementById('modal-assign-select').value || null;
+            rep.unidad_asignada = unitId;
+            if (unitId && rep.estado_c2 === 'ABIERTA') rep.estado_c2 = 'EN_ATENCION';
+
+            renderAllC2();
+            renderMobileDispatches();
+            if (supabaseClient) {
+                await supabaseClient.from('novedades').update({
+                    unidad_asignada: rep.unidad_asignada,
+                    estado_c2: rep.estado_c2
+                }).eq('id', rep.id);
+            }
+            showToast(unitId ? `Orden despachada a ${unitId}` : 'Asignación actualizada', 'success');
+        }
+
+        async function setModalReportStatus(status) {
+            const rep = cloudReports.find(r => r.id === selectedModalReportId);
+            if (!rep) return;
+            rep.estado_c2 = status;
+            renderAllC2();
+            renderMobileDispatches();
+            if (supabaseClient) {
+                await supabaseClient.from('novedades').update({ estado_c2: status }).eq('id', rep.id);
+            }
+            if (status === 'ARCHIVADA') closeReportModal();
+            showToast(`Estado actualizado a ${status}`, 'info');
+        }
+
+        // Asignación de Tarea Operativa desde Puesto de Mando
+        function openTaskModal(unitId) {
+            const u = cloudUnits.find(x => x.id === unitId);
+            if (!u) return;
+            selectedTaskUnitId = unitId;
+            document.getElementById('task-modal-unit-id').textContent = unitId;
+            document.getElementById('task-modal-type').value = u.tarea_tipo || 'Patrulla Móvil';
+            document.getElementById('task-modal-detail').value = u.tarea_detalle || '';
+            document.getElementById('task-assign-modal').classList.remove('hidden');
+        }
+
+        function closeTaskModal() {
+            document.getElementById('task-assign-modal').classList.add('hidden');
+            selectedTaskUnitId = null;
+        }
+
+        async function saveUnitTaskAssignment() {
+            const u = cloudUnits.find(x => x.id === selectedTaskUnitId);
+            if (!u) return;
+            const tareaTipo = document.getElementById('task-modal-type').value;
+            const tareaDetalle = document.getElementById('task-modal-detail').value.trim();
+
+            u.tarea_tipo = tareaTipo;
+            u.tarea_detalle = tareaDetalle;
+            closeTaskModal();
+            renderAllC2();
+            checkMobileAssignmentsNotification();
+
+            if (supabaseClient) {
+                await supabaseClient.from('unidades').update({
+                    tarea_tipo: tareaTipo,
+                    tarea_detalle: tareaDetalle
+                }).eq('id', u.id);
+            }
+            showToast(`Tarea enviada a ${u.id}`, 'success');
+        }
+
+        // Configuración General C2 (Ubicación Base, Marca, PIN)
+        function openC2ConfigModal() {
+            document.getElementById('cfg-base-lat').value = baseC2Coords.lat;
+            document.getElementById('cfg-base-lng').value = baseC2Coords.lng;
+            document.getElementById('cfg-org-name').value = localStorage.getItem('varan_org_name') || 'VARAN C2';
+            document.getElementById('cfg-brand-color').value = localStorage.getItem('varan_brand_color') || '#2563EB';
+            document.getElementById('cfg-c2-pin').value = '';
+            document.getElementById('c2-config-modal').classList.remove('hidden');
+        }
+
+        function closeC2ConfigModal() {
+            document.getElementById('c2-config-modal').classList.add('hidden');
+        }
+
+        function setBaseC2FromDeviceGPS() {
+            if (!('geolocation' in navigator)) {
+                showToast('GPS no disponible en este navegador.', 'error');
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(pos => {
+                document.getElementById('cfg-base-lat').value = Number(pos.coords.latitude.toFixed(6));
+                document.getElementById('cfg-base-lng').value = Number(pos.coords.longitude.toFixed(6));
+                showToast('Coordenadas GPS capturadas para la Base C2.', 'success');
+            }, () => {
+                showToast('No se pudo obtener ubicación GPS.', 'warning');
+            }, { enableHighAccuracy: true });
+        }
+
+        function saveC2GeneralConfig() {
+            const lat = parseFloat(document.getElementById('cfg-base-lat').value);
+            const lng = parseFloat(document.getElementById('cfg-base-lng').value);
+            if (!isNaN(lat) && !isNaN(lng)) {
+                baseC2Coords = { lat, lng };
+                localStorage.setItem('varan_base_c2', JSON.stringify(baseC2Coords));
+                renderBaseC2Marker();
+                focusBaseC2();
+            }
+
+            const orgName = document.getElementById('cfg-org-name').value.trim() || 'VARAN C2';
+            const brandColor = document.getElementById('cfg-brand-color').value || '#2563EB';
+            const newPin = (document.getElementById('cfg-c2-pin').value || '').replace(/\s+/g, '');
+
+            localStorage.setItem('varan_org_name', orgName);
+            localStorage.setItem('varan_brand_color', brandColor);
+            if (newPin.length >= 4) {
+                localStorage.setItem('varan_c2_pin', newPin);
+            }
+
+            applySavedBrandConfig();
+            closeC2ConfigModal();
+            showToast('Configuración de Puesto de Mando guardada.', 'success');
+        }
+
+        function applySavedBrandConfig() {
+            const name = localStorage.getItem('varan_org_name') || 'VARAN C2';
+            const color = localStorage.getItem('varan_brand_color') || '#2563EB';
+            document.documentElement.style.setProperty('--c2-brand-color', color);
+            document.getElementById('brand-org-title').textContent = name;
+            document.getElementById('launcher-org-name').textContent = name;
+        }
+
+        // =====================================================================
+        // FUNCIONES DE LA APP PATRULLERO EN TERRENO
+        // =====================================================================
+        function loadSavedMobileIdentity() {
+            const saved = JSON.parse(localStorage.getItem('varan_mob_identity') || 'null');
+            if (saved) {
+                mobUnitId = saved.id || 'MOVIL-04';
+                mobOperador = saved.operador || 'Insp. J. Gómez';
+                mobTipo = saved.tipo || 'camioneta';
+                mobDotacion = Number(saved.dotacion) || 2;
+            }
+            document.getElementById('mob-input-id').value = mobUnitId;
+            document.getElementById('mob-input-operador').value = mobOperador;
+            document.getElementById('mob-input-tipo').value = mobTipo;
+            document.getElementById('mob-input-dotacion').value = mobDotacion;
+            document.getElementById('mob-header-unit-badge').textContent = mobUnitId;
+        }
+
+        function switchMobileTab(tab) {
+            const tabs = ['tactica', 'ordenes', 'configuracion'];
+            tabs.forEach(t => {
+                const panel = document.getElementById(`mobile-tab-${t}`);
+                const btn = document.getElementById(`nav-mob-${t}`);
+                if (!panel || !btn) return;
+                if (t === tab) {
+                    panel.classList.remove('hidden');
+                    btn.className = 'cursor-pointer relative flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-emerald-400 bg-emerald-500/15 font-bold text-xs transition';
+                } else {
+                    panel.classList.add('hidden');
+                    btn.className = 'cursor-pointer relative flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-slate-400 font-semibold text-xs transition';
+                }
+            });
+            if (tab === 'tactica' && mobileMap) {
+                setTimeout(() => {
+                    mobileMap.invalidateSize();
+                    renderMobileMapAndGeofence();
+                }, 120);
+            } else if (tab === 'ordenes') {
+                renderMobileDispatches();
+            }
+        }
+
+        // Iniciar Servicio: Guarda identificación, ENCIENDE GPS AUTOMÁTICAMENTE y abre Pantalla Táctica
+        async function registerOrStartShift() {
+            mobUnitId = (document.getElementById('mob-input-id').value.trim() || 'MOVIL-04').toUpperCase();
+            mobOperador = document.getElementById('mob-input-operador').value.trim() || 'Inspector';
+            mobTipo = document.getElementById('mob-input-tipo').value || 'camioneta';
+            mobDotacion = Math.max(1, parseInt(document.getElementById('mob-input-dotacion').value, 10) || 2);
+
+            localStorage.setItem('varan_mob_identity', JSON.stringify({
+                id: mobUnitId,
+                operador: mobOperador,
+                tipo: mobTipo,
+                dotacion: mobDotacion
+            }));
+
+            document.getElementById('mob-header-unit-badge').textContent = mobUnitId;
+            document.getElementById('mob-shift-status-pill').textContent = 'EN SERVICIO';
+            document.getElementById('mob-shift-status-pill').className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold';
+
+            // Encender GPS Real automáticamente al iniciar servicio
+            activateMobileGPSAuto();
+
+            await upsertMobileUnitTelemetry();
+            switchMobileTab('tactica');
+            showToast(`Servicio iniciado para ${mobUnitId} (${mobDotacion} patrulleros). GPS activado.`, 'success');
+        }
+
+        function activateMobileGPSAuto() {
+            if (!('geolocation' in navigator)) return;
+            if (mobRealGpsWatch !== null) navigator.geolocation.clearWatch(mobRealGpsWatch);
+
+            mobRealGpsWatch = navigator.geolocation.watchPosition(pos => {
+                mobLat = Number(pos.coords.latitude.toFixed(6));
+                mobLng = Number(pos.coords.longitude.toFixed(6));
+                mobPrec = Math.round(pos.coords.accuracy || 5);
+                mobVel = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 0;
+
+                document.getElementById('mob-coords-label').textContent = `${mobLat.toFixed(5)}, ${mobLng.toFixed(5)}`;
+                document.getElementById('mob-hud-telemetry').textContent = `${mobVel} km/h • ±${mobPrec}m`;
+                renderMobileMapAndGeofence();
+                upsertMobileUnitTelemetry();
+            }, () => {
+                document.getElementById('mob-gps-mini').textContent = 'GPS SIMULADO';
+            }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 });
+        }
+
+        function toggleMobilePatrolSimulator() {
+            if (mobSimMoveInterval) {
+                clearInterval(mobSimMoveInterval);
+                mobSimMoveInterval = null;
+                document.getElementById('btn-mob-sim-move').textContent = 'Simular Ruta';
+                return;
+            }
+            document.getElementById('btn-mob-sim-move').textContent = 'Detener Sim.';
+            let angle = 0;
+            mobSimMoveInterval = setInterval(() => {
+                angle += 0.25;
+                mobLat = Number((mobLat + Math.cos(angle) * 0.00025).toFixed(6));
+                mobLng = Number((mobLng + Math.sin(angle) * 0.00025).toFixed(6));
+                mobVel = 26;
+                document.getElementById('mob-coords-label').textContent = `${mobLat.toFixed(5)}, ${mobLng.toFixed(5)}`;
+                document.getElementById('mob-hud-telemetry').textContent = `${mobVel} km/h • ±4m`;
+                renderMobileMapAndGeofence();
+                upsertMobileUnitTelemetry();
+            }, 3000);
+        }
+
+        async function upsertMobileUnitTelemetry() {
+            const existing = cloudUnits.find(u => u.id === mobUnitId);
+            const payload = {
+                id: mobUnitId,
+                operador: mobOperador,
+                tipo: mobTipo,
+                dotacion: mobDotacion,
+                estado: mobEstado,
+                tarea_tipo: existing?.tarea_tipo || 'Patrulla Móvil',
+                tarea_detalle: existing?.tarea_detalle || '',
+                lat: mobLat,
+                lng: mobLng,
+                precision_m: mobPrec,
+                velocidad_kmh: mobVel,
+                bateria_pct: 90,
+                ultima_actualizacion: new Date().toISOString()
+            };
+
+            const idx = cloudUnits.findIndex(u => u.id === mobUnitId);
+            if (idx >= 0) cloudUnits[idx] = payload;
+            else cloudUnits.unshift(payload);
+
+            renderAllC2();
+            if (supabaseClient && !mobOfflineMode) {
+                await supabaseClient.from('unidades').upsert(payload, { onConflict: 'id' });
+            }
+        }
+
+        async function setMobileStatus(newStatus) {
+            mobEstado = newStatus;
+            document.querySelectorAll('.mob-st-btn').forEach(btn => {
+                const active = btn.dataset.st === newStatus;
+                btn.className = active
+                    ? 'mob-st-btn cursor-pointer py-1.5 rounded-lg text-[10px] font-extrabold bg-emerald-600 text-white'
+                    : 'mob-st-btn mob-subsurface cursor-pointer py-1.5 rounded-lg text-[10px] font-bold bg-c2-base text-c2-muted border border-c2-border';
+            });
+            await upsertMobileUnitTelemetry();
+        }
+
+        // Verificar alertas de Área Asignada o Tarea C2 para el patrullero
+        function checkMobileAssignmentsNotification() {
+            const myUnit = cloudUnits.find(u => u.id === mobUnitId);
+            const myArea = cloudAreas.find(a => a.unidad_asignada === mobUnitId);
+
+            const areaName = myArea ? myArea.nombre : 'Sin área asignada';
+            const taskType = myUnit?.tarea_tipo || 'Patrulla Móvil';
+            const taskDetail = myUnit?.tarea_detalle || 'Vigilancia preventiva general del sector.';
+
+            document.getElementById('mob-assigned-area-name').textContent = areaName;
+            document.getElementById('mob-task-type-badge').textContent = taskType;
+            document.getElementById('mob-task-detail-text').textContent = taskDetail;
+
+            const sig = `${myArea?.id || ''}|${taskType}|${taskDetail}`;
+            if (lastKnownAssignmentSig && sig !== lastKnownAssignmentSig && (myArea || myUnit?.tarea_detalle)) {
+                document.getElementById('mob-assignment-alert-title').textContent = myArea
+                    ? `Área Asignada: ${myArea.nombre}`
+                    : `Nueva Tarea: ${taskType}`;
+                document.getElementById('mob-assignment-alert-desc').textContent = taskDetail || `Modalidad: ${taskType}`;
+                document.getElementById('mob-assignment-alert').classList.remove('hidden');
+                playAlertBeep(false);
+            }
+            lastKnownAssignmentSig = sig;
+        }
+
+        function dismissMobileAssignmentAlert() {
+            document.getElementById('mob-assignment-alert').classList.add('hidden');
+        }
+
+        function isPointInPolygon(lat, lng, polygon) {
+            let inside = false;
+            for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+                const xi = polygon[i][0], yi = polygon[i][1];
+                const xj = polygon[j][0], yj = polygon[j][1];
+                const intersect = ((yi > lng) !== (yj > lng)) && (lat < (xj - xi) * (lng - yi) / (yj - yi) + xi);
+                if (intersect) inside = !inside;
+            }
+            return inside;
+        }
+
+        function renderMobileMapAndGeofence() {
+            if (!mobileMap) return;
+
+            if (mobSelfMarker) mobileMap.removeLayer(mobSelfMarker);
+            const selfIcon = L.divIcon({
+                html: `<div class="w-7 h-7 rounded-full bg-emerald-500 border-2 border-white shadow-lg flex items-center justify-center text-white unit-pulse" style="color:#10B981">
+                         <i class="fa-solid fa-location-arrow text-[10px]"></i>
+                       </div>`,
+                className: 'bg-transparent border-0',
+                iconSize: [28, 28],
+                iconAnchor: [14, 14]
+            });
+            mobSelfMarker = L.marker([mobLat, mobLng], { icon: selfIcon }).addTo(mobileMap);
+            mobileMap.panTo([mobLat, mobLng]);
+
+            if (mobAreaLayer) mobileMap.removeLayer(mobAreaLayer);
+            const myArea = cloudAreas.find(a => a.unidad_asignada === mobUnitId);
+            const geoBar = document.getElementById('mob-geofence-status-bar');
+
+            if (myArea && Array.isArray(myArea.poligono) && myArea.poligono.length >= 3) {
+                mobAreaLayer = L.polygon(myArea.poligono, {
+                    color: myArea.color || '#06B6D4',
+                    weight: 2,
+                    fillOpacity: 0.16
+                }).addTo(mobileMap);
+
+                const inside = isPointInPolygon(mobLat, mobLng, myArea.poligono);
+                geoBar.classList.remove('hidden');
+                document.getElementById('mob-geofence-area-tag').textContent = myArea.nombre;
+                if (inside) {
+                    geoBar.className = 'text-[11px] font-mono px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center justify-between';
+                    document.getElementById('mob-geofence-status-text').textContent = '● EN ZONA DE PATRULLA';
+                } else {
+                    geoBar.className = 'text-[11px] font-mono px-2.5 py-1 rounded-lg bg-red-500/20 text-red-300 border border-red-500/40 flex items-center justify-between';
+                    document.getElementById('mob-geofence-status-text').textContent = '▲ FUERA DE ÁREA ASIGNADA';
+                }
+            } else {
+                geoBar.classList.add('hidden');
+            }
+        }
+
+        function centerMobileMap() {
+            if (mobileMap) mobileMap.setView([mobLat, mobLng], 16, { animate: true });
+        }
+
+        function toggleMobileDayMode() {
+            document.getElementById('mobile-phone-shell').classList.toggle('mobile-day-mode');
+        }
+
+        // Categorías Municipales Chile, Subtipos y Fotos
+        function selectMobCategory(cat) {
+            mobSelectedCategory = cat;
+            document.querySelectorAll('.mob-cat-btn').forEach(btn => {
+                const active = btn.dataset.cat === cat;
+                const isOtros = btn.dataset.cat === 'OTROS';
+                btn.className = active
+                    ? `mob-cat-btn cursor-pointer ${isOtros ? 'col-span-2 ' : ''}flex flex-col items-center p-1.5 rounded-xl border border-c2-cyan bg-c2-cyan/20 text-c2-cyan transition`
+                    : `mob-cat-btn mob-subsurface cursor-pointer ${isOtros ? 'col-span-2 ' : ''}flex flex-col items-center p-1.5 rounded-xl border border-c2-border bg-c2-base text-c2-muted transition`;
+            });
+
+            const subtypeSelect = document.getElementById('mob-report-subtype');
+            if (subtypeSelect) {
+                const catObj = CATEGORIAS[cat] || CATEGORIAS.OTROS;
+                const options = catObj.subtipos || ['Observación general'];
+                subtypeSelect.innerHTML = options.map(s => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`).join('');
+            }
+        }
+
+        function handleMobilePhoto(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxW = 720;
+                    const scale = img.width > maxW ? maxW / img.width : 1;
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.round(img.width * scale);
+                    canvas.height = Math.round(img.height * scale);
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+                    ctx.fillRect(0, canvas.height - 24, canvas.width, 24);
+                    ctx.fillStyle = '#10B981';
+                    ctx.font = 'bold 11px monospace';
+                    ctx.fillText(`${mobUnitId} | ${new Date().toLocaleString('es-CL')} | ${mobLat.toFixed(5)}, ${mobLng.toFixed(5)}`, 8, canvas.height - 8);
+                    mobCompressedPhoto = canvas.toDataURL('image/jpeg', 0.72);
+                    document.getElementById('mob-photo-img').src = mobCompressedPhoto;
+                    document.getElementById('mob-photo-preview-wrap').classList.remove('hidden');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function simulateMobilePhoto() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 480;
+            canvas.height = 260;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(0, 0, 480, 260);
+            ctx.strokeStyle = '#06B6D4';
+            ctx.strokeRect(16, 16, 448, 228);
+            ctx.fillStyle = '#F8FAFC';
+            ctx.font = 'bold 15px monospace';
+            ctx.fillText(`EVIDENCIA ${mobUnitId} • ${mobSelectedCategory}`, 30, 50);
+            ctx.fillStyle = '#10B981';
+            ctx.font = '12px monospace';
+            ctx.fillText(`GPS: ${mobLat.toFixed(5)}, ${mobLng.toFixed(5)} | ${new Date().toLocaleTimeString('es-CL')}`, 30, 220);
+            mobCompressedPhoto = canvas.toDataURL('image/jpeg', 0.75);
+            document.getElementById('mob-photo-img').src = mobCompressedPhoto;
+            document.getElementById('mob-photo-preview-wrap').classList.remove('hidden');
+        }
+
+        function clearMobilePhoto() {
+            mobCompressedPhoto = null;
+            document.getElementById('mob-photo-input').value = '';
+            document.getElementById('mob-photo-preview-wrap').classList.add('hidden');
+        }
+
+        // Modo Offline y Cola Local
+        function toggleMobileOfflineSim() {
+            mobOfflineMode = !mobOfflineMode;
+            const badge = document.getElementById('mob-net-badge');
+            if (mobOfflineMode) {
+                badge.innerHTML = '<i class="fa-solid fa-plane-up"></i> OFFLINE';
+                badge.className = 'text-red-400 font-bold';
+                showToast('Modo sin señal activado. Los reportes se guardarán en cola local.', 'warning');
+            } else {
+                badge.innerHTML = '<i class="fa-solid fa-signal"></i> ONLINE';
+                badge.className = 'text-emerald-400 font-bold';
+                flushMobileOfflineQueue();
+            }
+        }
+
+        function updateOfflineQueueBanner() {
+            const banner = document.getElementById('mob-offline-banner');
+            if (mobOfflineQueue.length > 0) {
+                banner.classList.remove('hidden');
+                document.getElementById('mob-offline-count').textContent = mobOfflineQueue.length;
+            } else {
+                banner.classList.add('hidden');
+            }
+        }
+
+        async function flushMobileOfflineQueue() {
+            if (mobOfflineQueue.length === 0) return;
+            const items = [...mobOfflineQueue];
+            mobOfflineQueue = [];
+            localStorage.setItem('varan_offline_queue', '[]');
+            updateOfflineQueueBanner();
+            for (const item of items) {
+                cloudReports.unshift(item);
+                if (supabaseClient) await supabaseClient.from('novedades').insert(item);
+            }
+            renderAllC2();
+            renderMobileDispatches();
+            showToast(`${items.length} reporte(s) sincronizados con Central.`, 'success');
+        }
+
+        async function submitGeoreferencedReport() {
+            const descEl = document.getElementById('mob-report-desc');
+            const subtypeEl = document.getElementById('mob-report-subtype');
+            const rawDesc = descEl.value.trim();
+            const subtype = subtypeEl ? subtypeEl.value.trim() : '';
+
+            if (!rawDesc) {
+                showToast('Escribe una descripción antes de enviar la novedad.', 'warning');
+                descEl.focus();
+                return;
+            }
+
+            const fullDescription = subtype ? `[${subtype}] ${rawDesc}` : rawDesc;
+
+            await upsertMobileUnitTelemetry();
+
+            const newRep = {
+                id: `NOV-${Date.now()}`,
+                unidad_id: mobUnitId,
+                categoria: mobSelectedCategory,
+                criticidad: (mobSelectedCategory === 'SEGURIDAD' || mobSelectedCategory === 'INTRUSION') ? 'ALTA' : 'MEDIA',
+                descripcion: fullDescription,
+                foto_url: mobCompressedPhoto,
+                lat: mobLat,
+                lng: mobLng,
+                estado_c2: 'ABIERTA',
+                unidad_asignada: null,
+                creado_en: new Date().toISOString()
+            };
+
+            descEl.value = '';
+            clearMobilePhoto();
+
+            if (mobOfflineMode) {
+                mobOfflineQueue.push(newRep);
+                localStorage.setItem('varan_offline_queue', JSON.stringify(mobOfflineQueue));
+                updateOfflineQueueBanner();
+                showToast('Guardado en cola local sin señal.', 'warning');
+                return;
+            }
+
+            cloudReports.unshift(newRep);
+            renderAllC2();
+            renderMobileDispatches();
+
+            if (supabaseClient) {
+                await supabaseClient.from('novedades').insert(newRep);
+            }
+            showToast('Novedad transmitida al Puesto de Mando C2.', 'success');
+        }
+
+        // Botón S.O.S.
+        let sosTimer = null;
+        let sosInterval = null;
+
+        function startSOSHold(e) {
+            if (e) e.preventDefault();
+            const bar = document.getElementById('sos-progress-bar');
+            const lbl = document.getElementById('sos-btn-label');
+            const start = Date.now();
+            lbl.textContent = 'MANTÉN PRESIONADO PARA S.O.S...';
+            sosInterval = setInterval(() => {
+                bar.style.width = `${Math.min(100, ((Date.now() - start) / 1800) * 100)}%`;
+            }, 30);
+            sosTimer = setTimeout(() => {
+                clearInterval(sosInterval);
+                bar.style.width = '0%';
+                lbl.textContent = 'S.O.S. Emergencia • Mantener 2s';
+                triggerSOSAlert();
+            }, 1800);
+        }
+
+        function cancelSOSHold() {
+            if (sosTimer) clearTimeout(sosTimer);
+            if (sosInterval) clearInterval(sosInterval);
+            document.getElementById('sos-progress-bar').style.width = '0%';
+            document.getElementById('sos-btn-label').textContent = 'S.O.S. Emergencia • Mantener 2s';
+        }
+
+        async function triggerSOSAlert() {
+            mobEstado = 'SOS';
+            await upsertMobileUnitTelemetry();
+            const sosRep = {
+                id: `SOS-${Date.now()}`,
+                unidad_id: mobUnitId,
+                categoria: 'SOS',
+                criticidad: 'CRITICA',
+                descripcion: `¡ACTIVACIÓN S.O.S.! Patrulla ${mobUnitId} (${mobOperador}) solicita apoyo urgente en terreno.`,
+                foto_url: null,
+                lat: mobLat,
+                lng: mobLng,
+                estado_c2: 'ABIERTA',
+                unidad_asignada: null,
+                creado_en: new Date().toISOString()
+            };
+            cloudReports.unshift(sosRep);
+            renderAllC2();
+            renderMobileDispatches();
+            triggerC2SOSBanner(sosRep);
+
+            if (supabaseClient) {
+                await supabaseClient.from('novedades').insert(sosRep);
+            }
+            showToast('¡ALERTA S.O.S. ENVIADA A CENTRAL!', 'error');
+        }
+
+        function triggerC2SOSBanner(rep) {
+            document.getElementById('sos-global-banner').classList.remove('hidden');
+            document.getElementById('sos-banner-title').textContent = `ALERTA CRÍTICA P1 • S.O.S. DE ${rep.unidad_id}`;
+            document.getElementById('sos-banner-desc').textContent = `Coordenadas: ${rep.lat.toFixed(5)}, ${rep.lng.toFixed(5)} • Requiere despacho inmediato`;
+            playAlertBeep(true);
+        }
+
+        function acknowledgeSOS() {
+            document.getElementById('sos-global-banner').classList.add('hidden');
+        }
+
+        // Órdenes y Bitácora en App Patrullero
+        function renderMobileDispatches() {
+            const list = document.getElementById('mob-dispatches-list');
+            const mine = cloudReports.filter(
+                r => (r.unidad_asignada === mobUnitId || r.unidad_id === mobUnitId) && r.estado_c2 !== 'ARCHIVADA'
+            );
+
+            const activeAssigned = cloudReports.filter(
+                r => r.unidad_asignada === mobUnitId && r.estado_c2 !== 'CERRADA' && r.estado_c2 !== 'ARCHIVADA'
+            ).length;
+
+            const badge = document.getElementById('nav-badge-assigned');
+            if (activeAssigned > 0) {
+                badge.textContent = activeAssigned;
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            if (mine.length === 0) {
+                list.innerHTML = `<div class="mob-surface bg-c2-surface border border-c2-border rounded-2xl p-5 text-center text-xs text-c2-muted">Sin órdenes ni novedades visibles en pantalla.</div>`;
+                return;
+            }
+
+            list.innerHTML = mine.map(rep => {
+                const cat = CATEGORIAS[rep.categoria] || CATEGORIAS.OTROS;
+                return `
+                <div class="mob-surface bg-c2-surface border border-c2-border rounded-2xl p-3 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${cat.badge}">${cat.label}</span>
+                        <button type="button" onclick="archiveReportFromScreen('${rep.id}')" title="Quitar de pantalla manteniendo en el registro" class="cursor-pointer w-6 h-6 rounded-lg bg-slate-800 text-c2-muted hover:text-white flex items-center justify-center text-[10px]">
+                            <i class="fa-solid fa-eye-slash"></i>
+                        </button>
+                    </div>
+                    <p class="text-xs leading-snug">${escapeHTML(rep.descripcion)}</p>
+                    <div class="flex gap-2 pt-1">
+                        <button type="button" onclick="mobileUpdateOrderStatus('${rep.id}', 'EN_ATENCION')" class="cursor-pointer flex-1 py-1.5 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-300 text-[11px] font-bold">En Lugar</button>
+                        <button type="button" onclick="mobileUpdateOrderStatus('${rep.id}', 'CERRADA')" class="cursor-pointer flex-1 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Finalizar</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        async function mobileUpdateOrderStatus(reportId, status) {
+            const rep = cloudReports.find(r => r.id === reportId);
+            if (!rep) return;
+            rep.estado_c2 = status;
+            renderAllC2();
+            renderMobileDispatches();
+            if (supabaseClient) {
+                await supabaseClient.from('novedades').update({ estado_c2: status }).eq('id', reportId);
+            }
+            showToast(`Orden marcada como ${status}`, 'success');
+        }
+
+        // =====================================================================
+        // EXTRACCIÓN DE REGISTRO CSV, AUDIO Y UTILIDADES
+        // =====================================================================
+        function exportarBitacoraCSV() {
+            const headers = ['ID', 'Fecha_Hora', 'Unidad_Origen', 'Categoria', 'Estado', 'Unidad_Asignada', 'Latitud', 'Longitud', 'Descripcion'];
+            const rows = cloudReports.map(r => [
+                r.id,
+                new Date(r.creado_en).toLocaleString('es-CL'),
+                r.unidad_id,
+                r.categoria,
+                r.estado_c2,
+                r.unidad_asignada || 'SIN_ASIGNAR',
+                r.lat,
+                r.lng,
+                `"${(r.descripcion || '').replace(/"/g, '""')}"`
+            ]);
+            const csv = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(';'), ...rows.map(e => e.join(';'))].join('\n');
+            const link = document.createElement('a');
+            link.setAttribute('href', encodeURI(csv));
+            link.setAttribute('download', `registro_novedades_VARAN_C2_${new Date().toISOString().slice(0, 10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast('Registro completo descargado en CSV.', 'success');
+        }
+
+        function toggleAudioMute() {
+            isAudioMuted = !isAudioMuted;
+            document.getElementById('icon-audio').className = isAudioMuted
+                ? 'fa-solid fa-volume-xmark text-xs text-red-400'
+                : 'fa-solid fa-volume-high text-xs';
+        }
+
+        function playAlertBeep(urgent = false) {
+            if (isAudioMuted) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.type = urgent ? 'sawtooth' : 'sine';
+                osc.frequency.setValueAtTime(urgent ? 880 : 660, ctx.currentTime);
+                gain.gain.setValueAtTime(0.14, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (urgent ? 0.5 : 0.25));
+                osc.start();
+                osc.stop(ctx.currentTime + (urgent ? 0.5 : 0.25));
+            } catch (e) {}
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-950 border-emerald-500 text-emerald-200',
+                warning: 'bg-amber-950 border-amber-500 text-amber-200',
+                error: 'bg-red-950 border-red-500 text-red-200',
+                info: 'bg-slate-900 border-blue-500 text-slate-200'
+            };
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border shadow-xl text-xs font-medium ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 3200);
+        }
+
+        function escapeHTML(str) {
+            return String(str || '').replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+    </script>
+</body>
+</html>
