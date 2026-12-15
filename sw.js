@@ -4,7 +4,7 @@
  * - Supabase y geocodificación: SIEMPRE red (nunca se cachean datos).
  * - Teselas del mapa: caché limitada para zonas ya recorridas.
  */
-const VERSION = 'varan-v10.0.1';
+const VERSION = 'varan-v10.0.2';
 const SHELL = `${VERSION}-shell`;
 const TILES = 'varan-tiles-osm';
 const MAX_TILES = 600;
@@ -22,7 +22,11 @@ const SHELL_FILES = [
 ];
 
 self.addEventListener('install', (event) => {
-    event.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+    // cache: 'reload' evita copiar archivos viejos desde la caché HTTP del navegador
+    // (GitHub Pages los sirve con max-age de 10 min) al instalar una versión nueva.
+    event.waitUntil(caches.open(SHELL)
+        .then((c) => c.addAll(SHELL_FILES.map((f) => new Request(f, { cache: 'reload' }))))
+        .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
