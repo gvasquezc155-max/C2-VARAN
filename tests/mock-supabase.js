@@ -161,6 +161,32 @@ const RPC = {
         if (a.p_accion === 'EN_LUGAR') { n.estado_c2 = 'EN_ATENCION'; n.en_lugar_at = n.en_lugar_at || now(); }
         else { n.estado_c2 = 'CERRADA'; n.cerrada_at = now(); }
     }),
+    asignar_area: (a) => commit(() => {
+        exigir(['c2']);
+        const area = db.areas_patrulla.find((x) => x.id === a.p_area);
+        if (!area) throw err('Área no encontrada');
+        const nuevas = [...new Set(a.p_unidades || [])].sort();
+        if (nuevas.some((id) => !db.unidades.some((u) => u.id === id))) throw err('Una o más patrullas no existen');
+        const tipoA = `Patrullaje de área: ${area.nombre}`;
+        const det = (a.p_detalle || '').trim() || `Patrullar el área "${area.nombre}" marcada en su mapa.`;
+        const antes = area.unidades || [];
+        antes.filter((id) => !nuevas.includes(id)).forEach((id) => {
+            db.ordenes.forEach((o) => { if (o.unidad_id === id && o.area_id === area.id && o.estado === 'EMITIDA') { o.estado = 'CANCELADA'; o.cancelada_at = now(); } });
+            const u = db.unidades.find((x) => x.id === id);
+            if (u && u.tarea_tipo === tipoA) { u.tarea_tipo = 'Sin orden asignada'; u.tarea_detalle = ''; }
+        });
+        const enviadas = [];
+        nuevas.forEach((id) => {
+            if (db.ordenes.some((o) => o.unidad_id === id && o.area_id === area.id && o.estado === 'EMITIDA' && o.detalle === det)) return;
+            db.ordenes.forEach((o) => { if (o.unidad_id === id && o.estado === 'EMITIDA') { o.estado = 'CANCELADA'; o.cancelada_at = now(); } });
+            db.ordenes.push({ id: crypto.randomUUID(), unidad_id: id, tipo: tipoA, detalle: det, area_id: area.id, estado: 'EMITIDA', emitida_at: now() });
+            const u = db.unidades.find((x) => x.id === id);
+            u.tarea_tipo = tipoA; u.tarea_detalle = det;
+            enviadas.push(id);
+        });
+        area.unidades = nuevas; area.unidad_asignada = nuevas.join(',');
+        return { unidades: nuevas, ordenes_enviadas: enviadas };
+    }),
     enviar_mensaje_novedad: (a) => commit(() => {
         const p = exigir(['c2', 'patrullero']);
         db.mensajes_novedad = db.mensajes_novedad || [];

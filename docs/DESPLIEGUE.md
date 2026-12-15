@@ -26,8 +26,14 @@ al rol `service_role` (usado solo por la Edge Function) acceso a las tablas.
 Después `supabase/migrations/20261215010000_varan_v10_columnas_heredadas.sql`,
 que quita los NOT NULL heredados de la v9 (por ejemplo `lat`/`lng` de unidades
 que inician turno sin señal GPS).
-Y por último `supabase/migrations/20261215020000_varan_v10_mensajes_novedad.sql`,
+Luego `supabase/migrations/20261215020000_varan_v10_mensajes_novedad.sql`,
 que crea los mensajes de texto entre el C2 y la patrulla sobre cada novedad.
+Y por último `supabase/migrations/20261215030000_varan_v10_areas_asignacion.sql`,
+que permite asignar un área a varias patrullas (cada una recibe la orden) y
+valida las coordenadas de las áreas.
+
+La ubicación del Puesto de Mando (ícono en el mapa y centro inicial) se
+define en `js/config.js` → `BASE` y `BASE_NOMBRE`.
 
 Es idempotente (se puede ejecutar de nuevo sin daño) y:
 

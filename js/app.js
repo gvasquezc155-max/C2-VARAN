@@ -69,7 +69,8 @@ const GPS_SEND_MS = 5000;
 const GPS_SEND_M = 20;
 const REPORT_COLS = 'id,folio,unidad_id,operador,categoria,subtipo,descripcion,criticidad,lat,lng,creado_at,estado_c2,unidad_asignada,foto_path,foto_sha256,direccion,gps_precision,asignada_at,en_lugar_at,cerrada_at,atendido_at,eliminado_at';
 const UNIT_COLS = 'id,operador,tipo,dotacion,estado,lat,lng,velocidad,tarea_tipo,tarea_detalle,last_seen,gps_precision,rumbo,usuario_id';
-const ORDER_COLS = 'id,unidad_id,tipo,detalle,novedad_id,estado,emitida_at,leida_at,cumplida_at,cancelada_at';
+// '*' incluye area_id cuando existe (migración 20261215030000); sin ella la app sigue funcionando.
+const ORDER_COLS = '*';
 const MSG_COLS = 'id,novedad_id,autor_id,autor_rol,autor_nombre,texto,created_at,leido_at';
 
 // =====================================================================
@@ -172,6 +173,7 @@ const state = {
     mobTab: 'config',
     selectedReportId: null,
     selectedUnitId: null,
+    selectedAreaId: null,
     openedOrderId: null,
     selectedCat: 'CONVIVENCIA',
     photo: null,              // { blob, url, sha }
@@ -566,7 +568,9 @@ function normArea(a) {
     let coords = a.coords || [];
     if (typeof coords === 'string') { try { coords = JSON.parse(coords); } catch { coords = []; } }
     coords = Array.isArray(coords) ? coords.filter((p) => Array.isArray(p) && num(p[0]) !== null && num(p[1]) !== null) : [];
-    return { id: a.id, nombre: a.nombre || 'Sector', color: safeColor(a.color), unidad_asignada: a.unidad_asignada || '', coords };
+    const unidades = Array.isArray(a.unidades) && a.unidades.length ? a.unidades.filter(Boolean)
+        : String(a.unidad_asignada || '').split(',').map((x) => x.trim()).filter(Boolean);
+    return { id: a.id, nombre: a.nombre || 'Sector', color: safeColor(a.color), unidad_asignada: a.unidad_asignada || '', unidades, coords };
 }
 function normMsg(m) {
     return {
@@ -576,7 +580,7 @@ function normMsg(m) {
 }
 function normOrder(o) {
     return {
-        id: o.id, unidad_id: o.unidad_id, tipo: o.tipo || 'Orden', detalle: o.detalle || '', novedad_id: o.novedad_id || null,
+        id: o.id, unidad_id: o.unidad_id, tipo: o.tipo || 'Orden', detalle: o.detalle || '', novedad_id: o.novedad_id || null, area_id: o.area_id || null,
         estado: o.estado || 'EMITIDA', emitida_at: o.emitida_at, leida_at: o.leida_at || null,
         cumplida_at: o.cumplida_at || null, cancelada_at: o.cancelada_at || null,
     };
@@ -977,11 +981,16 @@ function renderC2AreasSidebar() {
             <div class="flex items-center gap-1.5 min-w-0">
                 <span class="w-3 h-3 rounded-sm shrink-0" style="background:${safeColor(a.color)}" aria-hidden="true"></span>
                 <span class="font-bold text-slate-100 truncate">${esc(a.nombre)}</span>
-                ${a.unidad_asignada ? `<span class="text-xs font-mono text-blue-200">(${esc(a.unidad_asignada)})</span>` : ''}
+                ${a.unidades.length ? `<span class="text-xs font-mono text-blue-200 truncate">(${esc(a.unidades.join(', '))})</span>` : ''}
             </div>
-            <button type="button" data-action="delete-area" data-id="${esc(a.id)}" class="btn-icon text-red-300 hover:text-red-200 py-1" aria-label="Eliminar área ${esc(a.nombre)}">
-                <i class="fa-solid fa-trash text-xs" aria-hidden="true"></i>
-            </button>
+            <div class="flex items-center shrink-0">
+                <button type="button" data-action="assign-area" data-id="${esc(a.id)}" class="btn-icon text-emerald-300 hover:text-emerald-200 py-1" aria-label="Asignar patrullas al área ${esc(a.nombre)}">
+                    <i class="fa-solid fa-user-plus text-xs" aria-hidden="true"></i>
+                </button>
+                <button type="button" data-action="delete-area" data-id="${esc(a.id)}" class="btn-icon text-red-300 hover:text-red-200 py-1" aria-label="Eliminar área ${esc(a.nombre)}">
+                    <i class="fa-solid fa-trash text-xs" aria-hidden="true"></i>
+                </button>
+            </div>
         </li>`).join('') : '<li class="text-sm text-slate-300 text-center py-2">Sin áreas dibujadas.</li>';
 }
 
@@ -1073,10 +1082,13 @@ function renderC2Ordenes() {
                 <span class="w-3.5 h-3.5 rounded" style="background:${safeColor(a.color)}" aria-hidden="true"></span>
                 <div>
                     <div class="font-extrabold text-white">${esc(a.nombre)}</div>
-                    <div class="text-xs text-slate-300">Asignada a: <strong class="text-emerald-200">${esc(a.unidad_asignada || 'Todas')}</strong></div>
+                    <div class="text-xs text-slate-300">Asignada a: <strong class="text-emerald-200">${esc(areaUnitsLabel(a))}</strong></div>
                 </div>
             </div>
-            <button type="button" data-action="delete-area" data-id="${esc(a.id)}" class="btn-danger py-1.5"><i class="fa-solid fa-trash" aria-hidden="true"></i> Eliminar</button>
+            <div class="flex gap-1.5 shrink-0">
+                <button type="button" data-action="assign-area" data-id="${esc(a.id)}" class="btn-success py-1.5"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Asignar</button>
+                <button type="button" data-action="delete-area" data-id="${esc(a.id)}" class="btn-danger py-1.5"><i class="fa-solid fa-trash" aria-hidden="true"></i> Eliminar</button>
+            </div>
         </li>`).join('') : '<li class="text-sm text-slate-300 py-4 text-center">No hay áreas de patrulla creadas.</li>';
 }
 
@@ -1148,8 +1160,24 @@ function initC2Map() {
         iconCreateFunction: (c) => L.divIcon({ html: `<div>${c.getChildCount()}</div>`, className: 'marker-cluster-custom', iconSize: [40, 40] }),
     }).addTo(maps.c2);
     maps.draw.layer = L.layerGroup().addTo(maps.c2);
+    addBaseMarker(maps.c2);
     maps.c2.on('mousemove', (e) => { $('c2-cursor-coords').textContent = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`; });
     maps.c2.on('click', (e) => { if (maps.draw.on) addDrawPoint(e.latlng); });
+}
+
+// Ícono del Puesto de Mando (ubicación fija definida en js/config.js)
+function addBaseMarker(map) {
+    const nombre = CFG.BASE_NOMBRE || 'Puesto de Mando C2';
+    const icon = L.divIcon({
+        html: `<div class="flex flex-col items-center">
+            <div class="w-10 h-10 rounded-lg bg-amber-400 border-2 border-white shadow-lg flex items-center justify-center"><i class="fa-solid fa-tower-broadcast text-slate-950 text-lg" aria-hidden="true"></i></div>
+            <div class="mt-0.5 px-1.5 rounded bg-slate-950/90 border border-amber-400 text-xs font-mono font-bold text-amber-200 whitespace-nowrap">C2</div>
+        </div>`,
+        className: 'bg-transparent border-0', iconSize: [48, 60], iconAnchor: [24, 22],
+    });
+    return L.marker([CFG.BASE.lat, CFG.BASE.lng], { icon, title: nombre, keyboard: true, zIndexOffset: 800 })
+        .bindPopup(`<div class="text-sm"><div class="font-extrabold text-white">${esc(nombre)}</div><div class="text-xs font-mono text-slate-300">${CFG.BASE.lat.toFixed(5)}, ${CFG.BASE.lng.toFixed(5)}</div></div>`)
+        .addTo(map);
 }
 
 function unitIconHtml(u) {
@@ -1244,15 +1272,18 @@ function renderC2Map() {
     for (const a of state.areas.values()) {
         if (a.coords.length < 3) continue;
         aIds.add(a.id);
-        const sig = JSON.stringify([a.coords, a.color, a.nombre, a.unidad_asignada]);
+        const sig = JSON.stringify([a.coords, a.color, a.nombre, a.unidades]);
         if (maps.areaSig.get(a.id) === sig) continue;
         const old = maps.areas.get(a.id);
         if (old) maps.c2.removeLayer(old);
         const poly = L.polygon(a.coords, { color: safeColor(a.color), weight: 2, dashArray: '5,5', fillColor: safeColor(a.color), fillOpacity: 0.14 }).addTo(maps.c2);
         poly.bindPopup(`<div class="text-sm space-y-1.5">
             <div class="font-extrabold text-white">${esc(a.nombre)}</div>
-            <div class="text-xs text-slate-200">Asignada: <strong>${esc(a.unidad_asignada || 'Todas')}</strong></div>
-            <button type="button" data-action="delete-area" data-id="${esc(a.id)}" class="btn-danger py-1 text-xs">Eliminar área</button>
+            <div class="text-xs text-slate-200">Asignada: <strong>${esc(areaUnitsLabel(a))}</strong></div>
+            <div class="flex gap-1.5">
+                <button type="button" data-action="assign-area" data-id="${esc(a.id)}" class="btn-success py-1 text-xs">Asignar patrullas</button>
+                <button type="button" data-action="delete-area" data-id="${esc(a.id)}" class="btn-danger py-1 text-xs">Eliminar área</button>
+            </div>
         </div>`);
         maps.areas.set(a.id, poly);
         maps.areaSig.set(a.id, sig);
@@ -1324,27 +1355,139 @@ function drawFinish() {
     if (maps.draw.points.length < 3) { toast('Marca al menos 3 puntos para formar un área.', 'warning'); return; }
     maps.draw.on = false;
     $('draw-area-controls').hidden = true;
-    const sel = $('area-modal-unit');
-    sel.innerHTML = '<option value="">Todas las patrullas</option>' +
-        [...state.units.values()].map((u) => `<option value="${esc(u.id)}">${esc(u.id)} • ${esc(u.operador)}</option>`).join('');
+    openAreaModal(maps.draw.points);
+}
+function areaCoordsStart() {
+    if (state.c2Tab !== 'tactica') switchC2Tab('tactica');
+    drawCancel();
+    openAreaModal([]);
+}
+function openAreaModal(points) {
     $('area-modal-name').value = '';
+    $('area-modal-detail').value = '';
+    $('area-modal-coords').value = points.map(([la, ln]) => `${la.toFixed(6)}, ${ln.toFixed(6)}`).join('\n');
+    $('area-modal-units').innerHTML = unitCheckboxes('area-new', []);
+    onAreaCoordsInput();
     openModal('c2-area-modal', () => drawCancel());
+    if (!points.length) setTimeout(() => $('area-modal-coords').focus(), 40);
+}
+const areaUnitsLabel = (a) => (a.unidades.length ? a.unidades.join(', ') : 'Sin asignar (visible para todas)');
+function unitCheckboxes(prefix, selected) {
+    const units = [...state.units.values()].sort((a, b) => a.id.localeCompare(b.id));
+    if (!units.length) return '<p class="text-sm text-slate-300 col-span-full">No hay patrullas registradas.</p>';
+    return units.map((u, i) => `
+        <label for="${prefix}-${i}" class="flex items-center gap-2 bg-tactical-card border border-tactical-border rounded-lg px-2 py-1.5 text-sm cursor-pointer">
+            <input type="checkbox" id="${prefix}-${i}" value="${esc(u.id)}" ${selected.includes(u.id) ? 'checked' : ''} class="w-4 h-4 accent-emerald-500">
+            <span class="min-w-0 truncate"><strong class="text-white">${esc(u.id)}</strong> <span class="text-slate-300">${esc(u.operador)}</span>${u.estado === 'FUERA_SERVICIO' ? ' <span class="text-xs text-slate-400">(fuera de servicio)</span>' : ''}</span>
+        </label>`).join('');
+}
+const checkedUnits = (boxId) => [...$(boxId).querySelectorAll('input[type="checkbox"]:checked')].map((c) => c.value);
+
+// Coordenadas escritas a mano: "lat, lng" | "lat lng" | "lat; lng" (con coma decimal)
+function parseCoords(text) {
+    const points = [];
+    const lines = String(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    for (const [i, line] of lines.entries()) {
+        let parts;
+        if (line.includes(';')) parts = line.split(';').map((p) => p.trim().replace(',', '.'));
+        else if ((line.match(/,/g) || []).length === 1) parts = line.split(',').map((p) => p.trim());
+        else if ((line.match(/,/g) || []).length === 3) { // "-33,0245, -71,5518"
+            const m = line.match(/^\s*(-?\d+,\d+)\s*,\s*(-?\d+,\d+)\s*$/);
+            parts = m ? [m[1].replace(',', '.'), m[2].replace(',', '.')] : [];
+        } else parts = line.split(/\s+/);
+        parts = parts.filter(Boolean);
+        const lat = Number(parts[0]);
+        const lng = Number(parts[1]);
+        if (parts.length !== 2 || !Number.isFinite(lat) || !Number.isFinite(lng)) return { points, error: `Línea ${i + 1}: no se reconoce «${line.slice(0, 40)}». Use «latitud, longitud».` };
+        if (lat < -90 || lat > 90) return { points, error: `Línea ${i + 1}: la latitud ${lat} está fuera de rango (−90 a 90).` };
+        if (lng < -180 || lng > 180) return { points, error: `Línea ${i + 1}: la longitud ${lng} está fuera de rango (−180 a 180).` };
+        points.push([Number(lat.toFixed(6)), Number(lng.toFixed(6))]);
+    }
+    if (points.length > 200) return { points, error: 'Máximo 200 vértices por área.' };
+    if (points.length < 3) return { points, error: `Faltan vértices: hay ${points.length}, se necesitan al menos 3.` };
+    const far = points.find(([la, ln]) => haversine(la, ln, CFG.BASE.lat, CFG.BASE.lng) > 100000);
+    return { points, error: null, warning: far ? `Atención: el punto ${far[0]}, ${far[1]} está a más de 100 km del Puesto de Mando. ¿Invirtió latitud y longitud?` : null };
+}
+let areaCoordsTimer = null;
+function onAreaCoordsInput() {
+    clearTimeout(areaCoordsTimer);
+    areaCoordsTimer = setTimeout(() => {
+        const { points, error, warning } = parseCoords($('area-modal-coords').value);
+        const st = $('area-modal-coords-status');
+        st.textContent = error || warning || `✓ ${points.length} vértices válidos (vista previa en el mapa).`;
+        st.className = `text-xs font-semibold mt-1 ${error ? 'text-amber-300' : warning ? 'text-amber-200' : 'text-emerald-300'}`;
+        maps.draw.points = points;
+        redrawDraft();
+        if (!error && points.length >= 3 && maps.c2) maps.c2.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 17 });
+    }, 250);
 }
 async function saveArea(e) {
     e.preventDefault();
+    const { points, error } = parseCoords($('area-modal-coords').value);
+    if (error) { toast(error, 'warning'); $('area-modal-coords').focus(); return; }
+    const unidades = checkedUnits('area-modal-units');
+    const detalle = $('area-modal-detail').value.trim();
     const area = {
         id: `AREA-${uuid()}`,
         nombre: $('area-modal-name').value.trim().slice(0, 60) || `Sector ${state.areas.size + 1}`,
         color: safeColor($('area-modal-color').value),
-        unidad_asignada: $('area-modal-unit').value || '',
-        coords: [...maps.draw.points],
+        unidad_asignada: '',
+        coords: points,
     };
-    const { error } = await sb.from('areas_patrulla').insert(area);
-    if (error) { toast(`No se pudo guardar el área: ${errMsg(error)}`, 'error'); return; }
-    state.areas.set(area.id, normArea(area));
-    closeModal($('c2-area-modal'));
+    const btn = $('area-form').querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+        const { error: insErr } = await sb.from('areas_patrulla').insert(area);
+        if (insErr) { toast(`No se pudo guardar el área: ${errMsg(insErr)}`, 'error'); return; }
+        state.areas.set(area.id, normArea(area));
+        closeModal($('c2-area-modal'));
+        scheduleRender();
+        if (unidades.length) {
+            const res = await rpc('asignar_area', { p_area: area.id, p_unidades: unidades, p_detalle: detalle });
+            if (!res.ok) { toast(`Área "${area.nombre}" guardada, pero no se pudo enviar la orden.`, 'warning'); return; }
+            applyAreaAssignment(area.id, res.data);
+            toast(`Área "${area.nombre}" guardada y orden enviada a ${unidades.join(', ')}.`, 'success');
+        } else {
+            toast(`Área "${area.nombre}" guardada. Visible para todas las patrullas.`, 'success');
+        }
+    } finally {
+        btn.disabled = false;
+    }
+}
+function applyAreaAssignment(areaId, data) {
+    const a = state.areas.get(areaId);
+    if (a && Array.isArray(data?.unidades)) { a.unidades = data.unidades; a.unidad_asignada = data.unidades.join(','); }
+    (data?.unidades || []).forEach((id) => refetchUnit(id));
     scheduleRender();
-    toast(`Área "${area.nombre}" guardada y enviada.`, 'success');
+}
+function openAreaAssign(areaId) {
+    const a = state.areas.get(areaId);
+    if (!a) return;
+    state.selectedAreaId = areaId;
+    maps.c2?.closePopup();
+    $('area-assign-name').textContent = a.nombre;
+    $('area-assign-units').innerHTML = unitCheckboxes('area-asg', a.unidades);
+    const last = [...state.orders.values()].filter((o) => o.area_id === areaId && o.estado === 'EMITIDA')[0];
+    $('area-assign-detail').value = last?.detalle || '';
+    openModal('c2-area-assign-modal', () => { state.selectedAreaId = null; });
+}
+async function saveAreaAssign(e) {
+    e.preventDefault();
+    const id = state.selectedAreaId;
+    const a = state.areas.get(id);
+    if (!a) return;
+    const unidades = checkedUnits('area-assign-units');
+    const res = await rpc('asignar_area', { p_area: id, p_unidades: unidades, p_detalle: $('area-assign-detail').value.trim() });
+    if (!res.ok) return;
+    const before = a.unidades;
+    applyAreaAssignment(id, res.data);
+    closeModal($('c2-area-assign-modal'));
+    const sent = res.data?.ordenes_enviadas || [];
+    const removed = before.filter((u) => !unidades.includes(u));
+    const parts = [];
+    if (sent.length) parts.push(`orden enviada a ${sent.join(', ')}`);
+    if (removed.length) parts.push(`orden cancelada para ${removed.join(', ')}`);
+    toast(`Área "${a.nombre}": ${parts.join('; ') || 'sin cambios'}.`, 'success');
 }
 
 // =====================================================================
@@ -1740,6 +1883,7 @@ function initMobileMap() {
     maps.mob = L.map('mobile-mini-map', { center: [CFG.BASE.lat, CFG.BASE.lng], zoom: 15, zoomControl: false, attributionControl: true });
     makeTiles(maps.c2Dark).addTo(maps.mob);
     maps.mobAreas = L.layerGroup().addTo(maps.mob);
+    addBaseMarker(maps.mob);
     maps.mob.on('dragstart', () => { maps.mobFollow = false; });
 }
 let mobAreaSig = '';
@@ -1757,7 +1901,7 @@ function renderMobileMap() {
         }
         if (maps.mobFollow) maps.mob.panTo([pos.lat, pos.lng], { animate: false });
     }
-    const mine = [...state.areas.values()].filter((a) => !a.unidad_asignada || a.unidad_asignada === state.myUnitId);
+    const mine = [...state.areas.values()].filter((a) => !a.unidades.length || a.unidades.includes(state.myUnitId));
     const sig = JSON.stringify(mine.map((a) => [a.id, a.coords, a.color]));
     if (sig !== mobAreaSig) {
         mobAreaSig = sig;
@@ -1965,7 +2109,7 @@ function renderMobileOrdenes() {
     else taskBox.textContent = 'Sin orden asignada por Central C2.';
     $('btn-open-active-order').hidden = !myOrders().length;
 
-    const areas = [...state.areas.values()].filter((a) => a.unidad_asignada === state.myUnitId);
+    const areas = [...state.areas.values()].filter((a) => a.unidades.includes(state.myUnitId));
     $('mob-assigned-areas-list').innerHTML = areas.length
         ? areas.map((a) => `<li class="flex items-center gap-2"><span class="w-3 h-3 rounded-sm" style="background:${safeColor(a.color)}" aria-hidden="true"></span><strong>${esc(a.nombre)}</strong></li>`).join('')
         : '<li>Sin áreas específicas asignadas.</li>';
@@ -2636,6 +2780,8 @@ const ACTIONS = {
     'toggle-c2-heat': (el) => { maps.showHeat = !maps.showHeat; el.setAttribute('aria-pressed', String(maps.showHeat)); renderC2Map(); },
     'fit-map': () => fitC2(),
     'draw-start': () => drawStart(),
+    'area-coords': () => areaCoordsStart(),
+    'assign-area': (el) => openAreaAssign(el.dataset.id),
     'draw-from-orders': () => { switchC2Tab('tactica'); setTimeout(drawStart, 120); },
     'draw-undo': () => { maps.draw.points.pop(); redrawDraft(); },
     'draw-finish': () => drawFinish(),
@@ -2701,6 +2847,8 @@ $('btn-toggle-password').addEventListener('click', (e) => {
 });
 $('task-form').addEventListener('submit', saveTask);
 $('area-form').addEventListener('submit', saveArea);
+$('area-assign-form').addEventListener('submit', saveAreaAssign);
+$('area-modal-coords').addEventListener('input', onAreaCoordsInput);
 $('reset-pwd-form').addEventListener('submit', saveResetPwd);
 $('new-user-form').addEventListener('submit', createUser);
 $('mob-shift-form').addEventListener('submit', startShift);
