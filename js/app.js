@@ -879,6 +879,8 @@ function unitSignal(u) {
     if (!u.last_seen) return { level: 'lost', label: 'Sin señal' };
     const age = Date.now() - new Date(u.last_seen).getTime();
     if (age > LOST_MS) return { level: 'lost', label: `Sin señal (${ago(u.last_seen)})` };
+    // Conectada pero sin coordenadas: el teléfono no ha entregado posición (permiso o señal).
+    if (u.lat === null || u.lng === null) return { level: 'stale', label: `Sin posición GPS · activa ${ago(u.last_seen)}` };
     if (age > STALE_MS) return { level: 'stale', label: `GPS ${ago(u.last_seen)}` };
     return { level: 'ok', label: `GPS ${ago(u.last_seen)}` };
 }
@@ -1623,8 +1625,14 @@ async function sendPosition() {
     if (last && Date.now() - last.ts < GPS_SEND_MS && haversine(last.lat, last.lng, f.lat, f.lng) < GPS_SEND_M) return;
     state.gpsLastSent = { ts: Date.now(), lat: f.lat, lng: f.lng };
     const { error } = await sb.rpc('reportar_posicion', { p_lat: f.lat, p_lng: f.lng, p_velocidad: f.speed, p_precision: f.acc, p_rumbo: f.heading });
-    if (error && isAuthError(error)) handleSessionLost();
+    if (!error) { posErrorShown = false; return; }
+    if (isAuthError(error)) { handleSessionLost(); return; }
+    // Antes el error se descartaba en silencio y el C2 nunca veía la posición.
+    state.gpsLastSent = null;
+    updateGpsBadge('error');
+    if (!posErrorShown) { posErrorShown = true; toast(`No se pudo enviar la posición al C2: ${errMsg(error)}`, 'error'); }
 }
+let posErrorShown = false;
 let gpsErrorShown = null;
 function onGpsError(err) {
     updateGpsBadge('error');

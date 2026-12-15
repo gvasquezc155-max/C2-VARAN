@@ -272,6 +272,7 @@ window.supabase = {
                 if (!navigator.onLine) return { data: null, error: offlineErr() };
                 window.__rpcLog = window.__rpcLog || [];
                 window.__rpcLog.push(fn);
+                if (window.__failRpc === fn) return { data: null, error: err('column "velocidad" is of type integer', '42804') };
                 if (!RPC[fn]) return { data: null, error: err(`function ${fn} does not exist`, 'PGRST202') };
                 if (!uid()) return { data: null, error: err('JWT expired', 'PGRST301') };
                 try { return { data: RPC[fn](args) ?? null, error: null }; } catch (e) { return { data: null, error: e }; }

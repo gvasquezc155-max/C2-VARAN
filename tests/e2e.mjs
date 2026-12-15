@@ -302,6 +302,14 @@ await test('Recargar restaura la sesión y retoma el turno con GPS', async () =>
     await pat.waitForFunction(() => document.querySelector('#mob-top-unit-label').textContent.includes('MOVIL-01'));
 });
 
+await test('Si el envío de posición falla, el patrullero recibe un aviso', async () => {
+    await pat.evaluate(() => { window.__failRpc = 'reportar_posicion'; });
+    await ctx.setGeolocation({ latitude: -33.0300, longitude: -71.5600, accuracy: 10 });
+    await pat.waitForFunction(() => document.querySelector('#toast-container').textContent.includes('No se pudo enviar la posición'), null, { timeout: 8000 });
+    await pat.evaluate(() => { window.__failRpc = null; });
+    await ctx.setGeolocation({ latitude: -33.0251, longitude: -71.5523, accuracy: 12 });
+});
+
 await test('Salir cierra la sesión y vuelve al ingreso', async () => {
     await pat.click('[data-action="logout"]');
     await pat.waitForSelector('#entry-screen:not([hidden])');
