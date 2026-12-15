@@ -12,7 +12,8 @@ create function auth.uid() returns uuid language sql stable as
   $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant usage on schema auth to anon, authenticated;
 grant usage on schema public to anon, authenticated;
-create table public.unidades (id text primary key, operador text, lat double precision, lng double precision);
+create table public.unidades (id text primary key, operador text, lat double precision not null, lng double precision not null,
+  campo_v9 text not null);
 create table public.novedades (id text primary key, categoria text, descripcion text,
   created_at timestamptz default now(), estado_c2 text);
 create table public.areas_patrulla (id text primary key, nombre text);

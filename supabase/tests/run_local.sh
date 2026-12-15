@@ -19,6 +19,7 @@ $PSQL -d varan -f "$DIR/../migrations/20261215000000_varan_v10_permisos_servicio
 $PSQL -d varan -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
 echo "Migración aplicada (2ª vez, idempotente)"
 $PSQL -d varan -f "$DIR/../migrations/20261215000000_varan_v10_permisos_servicio.sql"
+$PSQL -d varan -f "$DIR/../migrations/20261215010000_varan_v10_columnas_heredadas.sql"
 $PSQL -d varan -c "do \$\$ begin
   assert has_table_privilege('service_role', 'public.perfiles', 'SELECT,INSERT,UPDATE'), 'service_role sobre perfiles';
   assert has_table_privilege('service_role', 'public.unidades', 'UPDATE'), 'service_role sobre unidades';
@@ -33,9 +34,15 @@ $PSQL -d varan_parcial -f "$DIR/00b_stub_esquema_parcial.sql"
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261215000000_varan_v10_permisos_servicio.sql"
+$PSQL -d varan_parcial -f "$DIR/../migrations/20261215010000_varan_v10_columnas_heredadas.sql"
+$PSQL -d varan_parcial -f "$DIR/../migrations/20261215010000_varan_v10_columnas_heredadas.sql"
 $PSQL -d varan_parcial -c "do \$\$ begin
   assert (select creado_at from novedades where id = 'NOV-1') = '2026-12-01T22:30:00Z'::timestamptz, 'backfill desde created_at';
   assert (select creado_at from novedades where id = 'NOV-2') is not null, 'backfill sin fecha';
   assert (select count(*) from information_schema.columns where table_name = 'unidades' and column_name in ('tipo','dotacion','tarea_tipo')) = 3, 'columnas de unidades';
+  assert (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'unidades'
+          and column_name in ('lat','lng','campo_v9') and is_nullable = 'YES') = 3, 'NOT NULL heredado quitado';
+  assert (select is_nullable from information_schema.columns where table_name = 'novedades' and column_name = 'creado_at') = 'NO', 'creado_at sigue NOT NULL';
+  insert into unidades (id, operador) values ('MOVIL-09', 'Prueba sin GPS');
 end \$\$;"
 echo "Variante de esquema parcial: OK"
