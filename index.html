@@ -575,7 +575,7 @@
                         <div id="mob-banner-text" class="text-sm text-blue-50 mt-0.5 break-words"></div>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
-                        <button type="button" data-action="mob-open-latest-order" class="btn min-h-[44px] bg-amber-400 text-slate-950 uppercase">Ver orden</button>
+                        <button type="button" id="mob-banner-open" data-action="mob-open-latest-order" class="btn min-h-[44px] bg-amber-400 text-slate-950 uppercase">Ver orden</button>
                         <button type="button" data-action="mob-dismiss-alert" class="btn min-h-[44px] bg-white text-blue-800 uppercase">OK</button>
                     </div>
                 </div>
@@ -802,6 +802,18 @@
                     <ul id="modal-nearest-list" class="space-y-1.5"></ul>
                 </section>
 
+                <section class="bg-slate-900/70 border border-slate-600 rounded-xl p-3 space-y-2 c2-only" aria-labelledby="h-rep-chat">
+                    <h3 id="h-rep-chat" class="text-sm uppercase font-extrabold text-slate-100">
+                        <i class="fa-solid fa-comments mr-1" aria-hidden="true"></i> Mensajes con la patrulla
+                    </h3>
+                    <ol id="modal-rep-chat" class="space-y-1.5 max-h-56 overflow-y-auto" aria-live="polite" aria-label="Conversación sobre esta novedad"></ol>
+                    <form id="modal-rep-chat-form" class="flex gap-1.5 items-end" novalidate>
+                        <label for="modal-rep-chat-input" class="sr-only">Mensaje para la patrulla</label>
+                        <textarea id="modal-rep-chat-input" rows="2" maxlength="500" placeholder="Escriba una respuesta para la patrulla…" class="field flex-1 resize-none"></textarea>
+                        <button type="submit" class="btn-primary min-h-[44px]"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Enviar</button>
+                    </form>
+                </section>
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 c2-only">
                     <div>
                         <label for="modal-rep-assign-select" class="field-label">Asignar / cancelar despacho</label>
@@ -876,6 +888,24 @@
             <button type="button" data-action="mob-ack-order" class="btn-success w-full min-h-[52px] uppercase">
                 <i class="fa-solid fa-check-double" aria-hidden="true"></i> Acusar recibo
             </button>
+        </div>
+    </div>
+
+    <div id="mob-chat-modal" hidden class="modal-backdrop z-[2075]">
+        <div role="dialog" aria-modal="true" aria-labelledby="mob-chat-title" class="panel border-blue-500/50 max-w-md w-full p-4 space-y-3 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex items-center justify-between border-b border-tactical-border pb-2 gap-2">
+                <div class="min-w-0">
+                    <span class="chip bg-blue-600/25 text-blue-200 uppercase">Mensajes C2</span>
+                    <h2 id="mob-chat-title" class="text-base font-extrabold text-white mt-1 truncate"></h2>
+                </div>
+                <button type="button" data-action="close-modal" class="btn-ghost btn-icon" aria-label="Cerrar mensajes"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+            <ol id="mob-chat-list" class="space-y-1.5 overflow-y-auto flex-1 min-h-[80px]" aria-live="polite" aria-label="Conversación con Central C2"></ol>
+            <form id="mob-chat-form" class="space-y-2" novalidate>
+                <label for="mob-chat-input" class="field-label">Responder a Central C2</label>
+                <textarea id="mob-chat-input" rows="2" maxlength="500" placeholder="Escriba su respuesta…" class="field resize-none text-base"></textarea>
+                <button type="submit" class="btn-primary w-full min-h-[48px] uppercase"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Enviar</button>
+            </form>
         </div>
     </div>
 

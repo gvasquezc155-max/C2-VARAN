@@ -182,6 +182,43 @@ await test('C2 despacha; el patrullero recibe la orden con sonido y acusa recibo
     await c2.click('#c2-nav-tactica');
 });
 
+await test('C2 responde con texto libre y la patrulla contesta en el mismo hilo', async () => {
+    const li = c2.locator('#c2-reports-list li', { hasText: 'Persona sospechosa' });
+    await li.locator('[data-action="open-report"]').click();
+    await c2.waitForSelector('#c2-report-modal:not([hidden])');
+    const osc0 = await pat.evaluate(() => window.__osc);
+    await c2.fill('#modal-rep-chat-input', 'Confirme si la persona <b>sigue</b> en el lugar');
+    await c2.press('#modal-rep-chat-input', 'Enter');
+    await c2.waitForFunction(() => document.querySelector('#modal-rep-chat').textContent.includes('sigue'), null, { timeout: 5000 });
+    assert(await c2.evaluate(() => !document.querySelector('#modal-rep-chat b')), 'HTML del mensaje interpretado');
+    assert((await c2.inputValue('#modal-rep-chat-input')) === '', 'el campo no se limpió');
+    await c2.keyboard.press('Escape');
+
+    // Patrullero: aviso con sonido y lectura del hilo
+    await pat.waitForFunction(() => document.querySelector('#mob-banner-title').textContent.includes('Mensaje de Central C2')
+        && !document.querySelector('#mob-assignment-banner').hidden, null, { timeout: 5000 });
+    assert((await pat.evaluate(() => window.__osc)) > osc0, 'sin aviso sonoro del mensaje');
+    assert((await pat.textContent('#mob-banner-text')).includes('<b>sigue</b> en el lugar'), 'texto del aviso (literal, sin HTML)');
+    await pat.click('#mob-banner-open');
+    await pat.waitForSelector('#mob-chat-modal:not([hidden])');
+    assert((await pat.textContent('#mob-chat-list')).includes('Confirme si la persona'), 'hilo sin el mensaje de C2');
+    await pat.fill('#mob-chat-input', 'Sí, sigue frente al local 12');
+    await pat.click('#mob-chat-form button[type="submit"]');
+    await pat.waitForFunction(() => document.querySelector('#mob-chat-list').textContent.includes('frente al local 12'));
+
+    // C2: aviso y contador en la tarjeta; al abrir se marca leído
+    await c2.waitForFunction(() => document.querySelector('#toast-container').textContent.includes('frente al local 12'), null, { timeout: 5000 });
+    await c2.waitForFunction(() => [...document.querySelectorAll('#c2-reports-list li')].some((x) => x.textContent.includes('Persona sospechosa') && x.textContent.includes('1 nuevo')));
+    await li.locator('[data-action="open-report"]').click();
+    await c2.waitForFunction(() => document.querySelector('#modal-rep-chat').textContent.includes('frente al local 12'));
+    await c2.screenshot({ path: path.join(ROOT, 'tests/out-chat-c2.png') });
+    await pat.screenshot({ path: path.join(ROOT, 'tests/out-chat-movil.png') });
+    await pat.waitForFunction(() => document.querySelector('#mob-chat-list').textContent.includes('leído'), null, { timeout: 5000 });
+    await c2.keyboard.press('Escape');
+    await pat.keyboard.press('Escape');
+    await pat.waitForSelector('#mob-chat-modal', { state: 'hidden' });
+});
+
 await test('S.O.S. sin conexión queda en cola y se envía al volver la red', async () => {
     await pat.click('#mob-nav-tactica');
     await ctx.setOffline(true);

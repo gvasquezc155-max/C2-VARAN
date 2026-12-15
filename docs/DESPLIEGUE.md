@@ -23,9 +23,11 @@ En el panel de Supabase: **Database → Backups**, o exporta las tablas
 Luego haz lo mismo con
 `supabase/migrations/20261215000000_varan_v10_permisos_servicio.sql`, que da
 al rol `service_role` (usado solo por la Edge Function) acceso a las tablas.
-Y por último `supabase/migrations/20261215010000_varan_v10_columnas_heredadas.sql`,
+Después `supabase/migrations/20261215010000_varan_v10_columnas_heredadas.sql`,
 que quita los NOT NULL heredados de la v9 (por ejemplo `lat`/`lng` de unidades
 que inician turno sin señal GPS).
+Y por último `supabase/migrations/20261215020000_varan_v10_mensajes_novedad.sql`,
+que crea los mensajes de texto entre el C2 y la patrulla sobre cada novedad.
 
 Es idempotente (se puede ejecutar de nuevo sin daño) y:
 
