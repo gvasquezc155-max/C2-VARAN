@@ -62,6 +62,26 @@ const ROLES = {
     ejecutivo: { label: 'Alcalde / Dir. Seguridad', badge: 'bg-purple-600/25 text-purple-200 border border-purple-500/50' },
 };
 
+// Perfil elegido en el login (columna perfiles.cargo) → rol de permisos.
+const CARGOS = {
+    administrador: { label: 'Administrador', rol: 'c2', badge: 'bg-amber-600/25 text-amber-200 border border-amber-500/50' },
+    puesto_mando: { label: 'Puesto de Mando', rol: 'c2', badge: ROLES.c2.badge },
+    director: { label: 'Director de Seguridad', rol: 'ejecutivo', badge: ROLES.ejecutivo.badge },
+    alcalde: { label: 'Alcalde', rol: 'ejecutivo', badge: ROLES.ejecutivo.badge },
+    patrullero: { label: 'Patrullero / Inspector', rol: 'patrullero', badge: ROLES.patrullero.badge },
+};
+/** Cargo de una cuenta. Sin la migración de cargos, un C2 es administrador (como en la Edge Function). */
+function cargoOf(p) {
+    if (p?.cargo && CARGOS[p.cargo]?.rol === p.rol) return p.cargo;
+    return p?.rol === 'c2' ? 'administrador' : p?.rol === 'ejecutivo' ? 'director' : 'patrullero';
+}
+/** ¿Puede la cuenta entrar con el perfil elegido? El Administrador también puede entrar como Puesto de Mando. */
+function puedeEntrarComo(p, elegido) {
+    const c = cargoOf(p);
+    return elegido === c || (elegido === 'puesto_mando' && c === 'administrador');
+}
+const isAdmin = () => state.perfil?.rol === 'c2' && state.entrada === 'administrador';
+
 const SIN_ORDEN = 'Sin orden asignada';
 const STALE_MS = 2 * 60 * 1000;      // sin GPS hace 2 min: unidad atenuada
 const LOST_MS = 5 * 60 * 1000;       // sin GPS hace 5 min: "sin señal", fuera del ranking
@@ -735,9 +755,16 @@ async function handleLogin(e) {
     ensureAudio();
     const username = $('login-username').value.trim().toLowerCase();
     const password = $('login-password').value;
+    const elegido = $('login-profile').value;
     const errBox = $('login-error-msg');
     const btn = $('btn-login-submit');
     errBox.classList.add('hidden');
+    if (!CARGOS[elegido]) {
+        errBox.textContent = 'Elige tu perfil.';
+        errBox.classList.remove('hidden');
+        $('login-profile').focus();
+        return;
+    }
     if (!username || !password) {
         errBox.textContent = 'Ingresa tu usuario y contraseña.';
         errBox.classList.remove('hidden');
@@ -751,11 +778,15 @@ async function handleLogin(e) {
         if (error) throw new Error(/invalid/i.test(error.message) ? 'Usuario o contraseña incorrectos.' : error.message);
         state.session = data.session;
         const perfil = await loadPerfil();
+        if (!puedeEntrarComo(perfil, elegido)) {
+            throw new Error(`Tu cuenta no tiene el perfil «${CARGOS[elegido].label}». Ingresa como «${CARGOS[cargoOf(perfil)].label}».`);
+        }
+        lsSet('varan_login_perfil', elegido);
         $('login-password').value = '';
         if ((perfil.rol === 'c2') && 'Notification' in window && Notification.permission === 'default') {
             Notification.requestPermission().catch(() => {});
         }
-        await enterWorkspace(perfil, $('login-dual-mode').checked);
+        await enterWorkspace(perfil, $('login-dual-mode').checked, elegido);
     } catch (err) {
         if (state.session) await sb.auth.signOut().catch(() => {});
         state.session = null;
@@ -785,7 +816,8 @@ async function restoreSession() {
             return false;
         }
     }
-    await enterWorkspace(perfil, lsGet('varan_dual', false));
+    const elegido = lsGet('varan_login_perfil', '');
+    await enterWorkspace(perfil, lsGet('varan_dual', false), puedeEntrarComo(perfil, elegido) ? elegido : cargoOf(perfil));
     return true;
 }
 
@@ -803,7 +835,7 @@ async function logout(skipSignOut = false) {
     if (state.channel) { sb.removeChannel(state.channel); state.channel = null; }
     if (!skipSignOut) await sb.auth.signOut().catch(() => {});
     Object.assign(state, {
-        session: null, perfil: null, mode: null, myUnitId: null, selectedReportId: null,
+        session: null, perfil: null, entrada: null, mode: null, myUnitId: null, selectedReportId: null,
         units: new Map(), reports: new Map(), areas: new Map(), orders: new Map(), ocultas: new Set(),
         users: [], trails: new Map(), knownSos: new Set(), knownOrders: new Set(), an: { preset: '30d', data: null, loading: false },
     });
@@ -817,8 +849,9 @@ async function logout(skipSignOut = false) {
     $('login-username').focus();
 }
 
-async function enterWorkspace(perfil, dual) {
+async function enterWorkspace(perfil, dual, entrada = cargoOf(perfil)) {
     state.perfil = perfil;
+    state.entrada = entrada;
     const rol = perfil.rol;
     state.mode = rol === 'patrullero' ? 'mobile' : rol === 'ejecutivo' ? 'ejecutivo' : (dual ? 'split' : 'c2');
     lsSet('varan_dual', rol === 'c2' && !!dual);
@@ -837,23 +870,25 @@ async function enterWorkspace(perfil, dual) {
     const who = ` • ${perfil.nombre}`;
     $('btn-export-csv').hidden = rol === 'patrullero';
     $('exec-mode-badge').hidden = rol !== 'ejecutivo';
+    $('cfg-users-section').hidden = !isAdmin();
+    const cargoLabel = CARGOS[entrada]?.label || ROLES[rol]?.label || '';
 
     if (state.mode === 'c2') {
         c2Panel.hidden = false; nav.hidden = false; mob.hidden = true;
-        $('header-role-subtitle').textContent = `Puesto de Mando C2${who}`;
+        $('header-role-subtitle').textContent = `${cargoLabel}${who}`;
         switchC2Tab('tactica');
     } else if (state.mode === 'ejecutivo') {
         c2Panel.hidden = false; nav.hidden = true; mob.hidden = true;
-        $('header-role-subtitle').textContent = `Alcalde / Director de Seguridad${who}`;
+        $('header-role-subtitle').textContent = `${cargoLabel}${who}`;
         switchC2Tab('analitica');
     } else if (state.mode === 'mobile') {
         c2Panel.hidden = true; mob.hidden = false;
         mob.classList.remove('2xl:w-[440px]');
-        $('header-role-subtitle').textContent = `App patrullero${who}`;
+        $('header-role-subtitle').textContent = `${cargoLabel}${who}`;
     } else {
         c2Panel.hidden = false; nav.hidden = false; mob.hidden = false;
         mob.classList.add('2xl:w-[440px]');
-        $('header-role-subtitle').textContent = `Vista dual (C2 + móvil)${who}`;
+        $('header-role-subtitle').textContent = `${cargoLabel} · Vista dual${who}`;
         switchC2Tab('tactica');
     }
 
@@ -2678,7 +2713,8 @@ function renderUsers() {
     $('cfg-users-count').textContent = `${users.length} perfil${users.length === 1 ? '' : 'es'}`;
     const me = state.session?.user?.id;
     $('cfg-users-list').innerHTML = users.length ? users.map((u) => {
-        const role = ROLES[u.rol] || ROLES.patrullero;
+        const cargo = cargoOf(u);
+        const role = CARGOS[cargo];
         return `<li class="p-3 rounded-xl bg-tactical-card border ${u.activo ? 'border-tactical-border' : 'border-red-500/50 opacity-80'} flex flex-wrap items-center justify-between gap-2 text-sm">
             <div class="space-y-0.5 min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
@@ -2690,7 +2726,11 @@ function renderUsers() {
                 </div>
                 <div class="text-xs text-slate-300 font-mono">${u.unidad_asignada ? 'Unidad habitual: ' + esc(u.unidad_asignada) : 'Sin unidad fija'}</div>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+                ${u.id !== me ? `<label class="sr-only" for="usr-cargo-${esc(u.id)}">Perfil de ${esc(u.username)}</label>
+                <select id="usr-cargo-${esc(u.id)}" data-user-cargo="${esc(u.id)}" class="field py-1 text-xs w-auto">
+                    ${Object.entries(CARGOS).map(([k, c]) => `<option value="${k}"${k === cargo ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}
+                </select>` : ''}
                 <button type="button" data-action="user-reset" data-id="${esc(u.id)}" class="btn-ghost py-1 text-xs"><i class="fa-solid fa-key text-amber-300" aria-hidden="true"></i> Clave</button>
                 ${u.id !== me ? `
                 <button type="button" data-action="user-toggle" data-id="${esc(u.id)}" class="${u.activo ? 'btn-warn' : 'btn-success'} py-1 text-xs">${u.activo ? 'Suspender' : 'Activar'}</button>
@@ -2706,7 +2746,7 @@ async function createUser(e) {
         nombre: $('usr-new-nombre').value.trim(),
         username: $('usr-new-username').value.trim().toLowerCase(),
         password: $('usr-new-password').value,
-        rol: $('usr-new-role').value,
+        cargo: $('usr-new-role').value,
         unidad_asignada: normUnitId($('usr-new-unidad').value),
     };
     if (!body.nombre || !/^[a-z0-9._-]{3,32}$/.test(body.username) || body.password.length < 8) {
@@ -2716,7 +2756,7 @@ async function createUser(e) {
     try {
         await adminCall(body);
         e.target.reset();
-        toast(`Perfil @${body.username} (${ROLES[body.rol].label}) creado.`, 'success');
+        toast(`Perfil @${body.username} (${CARGOS[body.cargo].label}) creado.`, 'success');
         loadUsers();
     } catch (err) { toast(errMsg(err), 'error'); }
 }
@@ -2747,6 +2787,19 @@ async function toggleUser(id) {
         loadUsers();
     } catch (err) { toast(errMsg(err), 'error'); }
 }
+async function changeUserCargo(sel) {
+    const id = sel.dataset.userCargo;
+    const u = state.users.find((x) => x.id === id);
+    if (!u || !CARGOS[sel.value]) return;
+    const antes = cargoOf(u);
+    const ok = await confirmAction({ title: 'Cambiar perfil', msg: `¿Cambiar el perfil de ${u.nombre} (@${u.username}) de «${CARGOS[antes].label}» a «${CARGOS[sel.value].label}»?`, okLabel: 'Cambiar' });
+    if (!ok) { sel.value = antes; return; }
+    try {
+        await adminCall({ accion: 'cambiar_perfil', id, cargo: sel.value });
+        toast(`@${u.username} ahora es ${CARGOS[sel.value].label}.`, 'success');
+    } catch (err) { toast(errMsg(err), 'error'); }
+    loadUsers();
+}
 async function deleteUser(id) {
     const u = state.users.find((x) => x.id === id);
     if (!u) return;
@@ -2759,7 +2812,7 @@ async function deleteUser(id) {
     } catch (err) { toast(errMsg(err), 'error'); }
 }
 
-const AUDIT_FIELDS = ['estado_c2', 'unidad_asignada', 'estado', 'tarea_tipo', 'eliminado_at', 'atendido_at', 'leida_at', 'activo', 'rol', 'nombre'];
+const AUDIT_FIELDS = ['estado_c2', 'unidad_asignada', 'estado', 'tarea_tipo', 'eliminado_at', 'atendido_at', 'leida_at', 'activo', 'rol', 'cargo', 'nombre'];
 async function loadAudit() {
     const { data, error } = await sb.from('bitacora').select('*').order('ts', { ascending: false }).limit(100);
     if (error) { toast(errMsg(error), 'error'); return; }
@@ -2933,6 +2986,15 @@ document.addEventListener('click', (e) => {
 document.addEventListener('pointerdown', ensureAudio, { passive: true });
 
 $('login-form').addEventListener('submit', handleLogin);
+function syncLoginProfile() {
+    const c = CARGOS[$('login-profile').value];
+    $('login-dual-wrap').hidden = c?.rol !== 'c2';
+    if (c?.rol !== 'c2') $('login-dual-mode').checked = false;
+}
+$('login-profile').addEventListener('change', syncLoginProfile);
+if (CARGOS[lsGet('varan_login_perfil', '')]) $('login-profile').value = lsGet('varan_login_perfil', '');
+syncLoginProfile();
+$('cfg-users-list').addEventListener('change', (e) => { if (e.target.matches('[data-user-cargo]')) changeUserCargo(e.target); });
 $('btn-toggle-password').addEventListener('click', (e) => {
     const input = $('login-password');
     const show = input.type === 'password';

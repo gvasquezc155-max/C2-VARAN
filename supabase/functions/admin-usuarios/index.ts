@@ -1,6 +1,6 @@
 // VARAN C2 · Edge Function `admin-usuarios`
-// Alta, cambio de clave, suspensión y baja de perfiles. Solo la ejecuta un
-// usuario con rol `c2` activo. Usa la service_role key, que vive únicamente
+// Alta, cambio de clave, cambio de perfil, suspensión y baja de cuentas. Solo
+// la ejecuta un usuario activo con cargo `administrador` (rol c2). Usa la service_role key, que vive únicamente
 // en los secretos de Supabase y nunca llega al navegador.
 //
 // Despliegue:  supabase functions deploy admin-usuarios
@@ -27,6 +27,15 @@ const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') ?? '';
 const EMAIL_DOMAIN = Deno.env.get('AUTH_EMAIL_DOMAIN') ?? 'varan.local';
 
 const ROLES = ['c2', 'patrullero', 'ejecutivo'] as const;
+// Cargo (perfil del login) → rol de permisos en la base de datos.
+const CARGOS: Record<string, typeof ROLES[number]> = {
+  administrador: 'c2',
+  puesto_mando: 'c2',
+  director: 'ejecutivo',
+  alcalde: 'ejecutivo',
+  patrullero: 'patrullero',
+};
+const CARGO_DEFECTO: Record<string, string> = { c2: 'puesto_mando', ejecutivo: 'director', patrullero: 'patrullero' };
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 const UNIDAD_RE = /^[A-Z0-9-]{0,24}$/;
 /** "Móvil 01" → "MOVIL-01": sin tildes, mayúsculas, espacios/guiones bajos → guion. */
@@ -79,7 +88,9 @@ Deno.serve(async (req) => {
     // así la verificación no depende de la llave de servicio.
     const { data: me, error: meErr } = await caller.rpc('mi_perfil');
     if (meErr) throw new HttpError(500, `No se pudo leer el perfil: ${meErr.message}`);
-    if (!me || me.rol !== 'c2' || !me.activo) throw new HttpError(403, 'Solo el Puesto de Mando C2 gestiona perfiles');
+    // Sin la migración de cargos (perfil antiguo sin `cargo`), todo C2 sigue administrando.
+    const esAdmin = !!me && me.activo && me.rol === 'c2' && (me.cargo === undefined || me.cargo === 'administrador');
+    if (!esAdmin) throw new HttpError(403, 'Solo el Administrador gestiona usuarios');
 
     if (!SERVICE_KEY) throw new HttpError(500, 'La función no tiene acceso a la llave de servicio del proyecto');
     const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
@@ -87,25 +98,28 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const accion = String(body.accion ?? '');
 
-    // Evita dejar el sistema sin ningún C2 activo.
-    const assertNotLastC2 = async (targetId: string) => {
-      const { data: target } = await admin.from('perfiles').select('rol, activo').eq('id', targetId).single();
-      if (target?.rol !== 'c2' || !target.activo) return;
-      const { count } = await admin.from('perfiles').select('id', { count: 'exact', head: true })
-        .eq('rol', 'c2').eq('activo', true);
-      if ((count ?? 0) <= 1) throw new HttpError(409, 'No se puede dejar el sistema sin un perfil C2 activo');
+    // Evita dejar el sistema sin ningún Administrador activo.
+    const assertNotLastAdmin = async (targetId: string) => {
+      const { data: target } = await admin.from('perfiles').select('*').eq('id', targetId).single();
+      if (!target?.activo || target.rol !== 'c2' || (target.cargo !== undefined && target.cargo !== 'administrador')) return;
+      let q = admin.from('perfiles').select('id', { count: 'exact', head: true }).eq('rol', 'c2').eq('activo', true);
+      if (target.cargo !== undefined) q = q.eq('cargo', 'administrador');
+      const { count } = await q;
+      if ((count ?? 0) <= 1) throw new HttpError(409, 'No se puede dejar el sistema sin un Administrador activo');
     };
 
     if (accion === 'crear') {
       const username = String(body.username ?? '').trim().toLowerCase();
       const nombre = String(body.nombre ?? '').trim().slice(0, 80);
       const password = String(body.password ?? '');
-      const rol = String(body.rol ?? '');
+      // Se acepta `cargo` (perfil del login) o, por compatibilidad, solo `rol`.
+      const cargo = body.cargo === undefined ? CARGO_DEFECTO[String(body.rol ?? '')] ?? '' : String(body.cargo);
+      const rol = CARGOS[cargo] ?? '';
       const unidad = normUnitId(body.unidad_asignada);
       if (!USERNAME_RE.test(username)) throw new HttpError(400, 'Usuario: 3–32 caracteres (a-z, 0-9, punto, guion)');
       if (!nombre) throw new HttpError(400, 'Falta el nombre');
       if (password.length < MIN_PASSWORD) throw new HttpError(400, `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres`);
-      if (!ROLES.includes(rol as typeof ROLES[number])) throw new HttpError(400, 'Rol inválido');
+      if (!ROLES.includes(rol as typeof ROLES[number])) throw new HttpError(400, 'Perfil inválido');
       if (!UNIDAD_RE.test(unidad)) throw new HttpError(400, 'Unidad habitual inválida');
 
       const { data: exists, error: exErr } = await admin.from('perfiles').select('id').eq('username', username).maybeSingle();
@@ -121,7 +135,7 @@ Deno.serve(async (req) => {
       if (error || !created.user) throw new HttpError(400, error?.message ?? 'No se pudo crear el usuario');
 
       const { error: pErr } = await admin.from('perfiles').insert({
-        id: created.user.id, username, nombre, rol, unidad_asignada: unidad, activo: true,
+        id: created.user.id, username, nombre, rol, cargo, unidad_asignada: unidad, activo: true,
       });
       if (pErr) {
         await admin.auth.admin.deleteUser(created.user.id);
@@ -141,11 +155,27 @@ Deno.serve(async (req) => {
       return json({ ok: true }, 200, headers);
     }
 
+    if (accion === 'cambiar_perfil') {
+      const cargo = String(body.cargo ?? '');
+      const rol = CARGOS[cargo];
+      if (!rol) throw new HttpError(400, 'Perfil inválido');
+      if (cargo !== 'administrador') {
+        if (id === who.user.id) throw new HttpError(409, 'No puede quitarse a sí mismo el perfil de Administrador');
+        await assertNotLastAdmin(id);
+      }
+      const { data: upd, error } = await admin.from('perfiles').update({ cargo, rol }).eq('id', id).select('id');
+      if (error) throw new HttpError(400, error.message);
+      if (!upd?.length) throw new HttpError(404, 'Perfil no encontrado');
+      // El rol de una unidad tomada deja de valer si ya no es patrullero.
+      if (rol !== 'patrullero') await admin.from('unidades').update({ usuario_id: null }).eq('usuario_id', id);
+      return json({ ok: true }, 200, headers);
+    }
+
     if (accion === 'activar') {
       const activo = Boolean(body.activo);
       if (!activo) {
         if (id === who.user.id) throw new HttpError(409, 'No puede suspender su propia cuenta');
-        await assertNotLastC2(id);
+        await assertNotLastAdmin(id);
       }
       // El baneo corta también las sesiones y refresh tokens vigentes.
       const { error } = await admin.auth.admin.updateUserById(id, { ban_duration: activo ? 'none' : '876000h' });
@@ -157,7 +187,7 @@ Deno.serve(async (req) => {
 
     if (accion === 'eliminar') {
       if (id === who.user.id) throw new HttpError(409, 'No puede eliminar su propia cuenta');
-      await assertNotLastC2(id);
+      await assertNotLastAdmin(id);
       const { error } = await admin.auth.admin.deleteUser(id); // perfiles cae por ON DELETE CASCADE
       if (error) throw new HttpError(400, error.message);
       return json({ ok: true }, 200, headers);

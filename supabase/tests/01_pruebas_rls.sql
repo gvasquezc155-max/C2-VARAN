@@ -307,6 +307,39 @@ do $$ begin
 end $$;
 reset role;
 
+\echo '9d. Cargos (perfil del login): respaldo, coherencia con el rol y administrador'
+do $$ begin
+  -- (el respaldo de cuentas previas a la migración se prueba en la variante parcial de run_local.sh)
+  assert (select cargo from perfiles where username = 'admin') = 'puesto_mando', 'cargo por defecto de un C2';
+  assert (select cargo from perfiles where username = 'alcalde') = 'director', 'cargo por defecto de un ejecutivo';
+  assert (select cargo from perfiles where username = 'patrulla01') = 'patrullero', 'cargo por defecto de un patrullero';
+  update perfiles set cargo = 'administrador' where username = 'admin';
+  insert into auth.users values ('ffffffff-0000-0000-0000-000000000006', 'op@varan.local');
+  insert into perfiles (id, username, nombre, rol, activo) values ('ffffffff-0000-0000-0000-000000000006', 'operador', 'Operador', 'c2', true);
+  assert (select cargo from perfiles where username = 'operador') = 'puesto_mando', 'cargo por defecto de un C2 nuevo';
+  begin update perfiles set cargo = 'alcalde' where username = 'operador'; assert false, 'cargo incoherente con el rol';
+  exception when check_violation then null; end;
+  update perfiles set cargo = 'alcalde' where username = 'alcalde';
+end $$;
+set role authenticated; select set_config('request.jwt.claim.sub', :c2, false);
+do $$ begin
+  assert es_admin(), 'administrador reconocido';
+  assert (mi_perfil()->>'cargo') = 'administrador', 'mi_perfil entrega el cargo';
+  begin update perfiles set cargo = 'puesto_mando' where id = auth.uid(); assert false, 'cambió su cargo directo';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role authenticated; select set_config('request.jwt.claim.sub', 'ffffffff-0000-0000-0000-000000000006', false);
+do $$ begin assert not es_admin(), 'Puesto de Mando no es administrador'; end $$;
+reset role;
+set role authenticated; select set_config('request.jwt.claim.sub', :ej, false);
+do $$ begin
+  assert not es_admin(), 'ejecutivo no es administrador';
+  assert (mi_perfil()->>'cargo') = 'alcalde', 'alcalde';
+end $$;
+reset role;
+delete from perfiles where username = 'operador';
+
 \echo '10. Borrado lógico, bitácora sin telemetría y limpieza'
 set role authenticated; select set_config('request.jwt.claim.sub', :c2, false);
 do $$

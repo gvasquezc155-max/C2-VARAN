@@ -73,8 +73,10 @@ function watch(page, label) {
         problems.push(`[${label}] console: ${t}`);
     });
 }
-async function login(page, user, { dual = false } = {}) {
+const PERFIL_DE = { admin: 'administrador', operador: 'puesto_mando', pat1: 'patrullero', alcalde: 'alcalde', susp: 'patrullero' };
+async function login(page, user, { dual = false, perfil = PERFIL_DE[user] } = {}) {
     await page.goto(BASE + '/index.html');
+    await page.selectOption('#login-profile', perfil);
     await page.fill('#login-username', user);
     await page.fill('#login-password', 'clave-segura-1');
     if (dual) await page.check('#login-dual-mode');
@@ -100,6 +102,9 @@ console.log('VARAN C2 · pruebas E2E');
 
 await test('Credenciales inválidas muestran error y no entran', async () => {
     await c2.goto(BASE + '/index.html');
+    await c2.click('#btn-login-submit');
+    await c2.waitForFunction(() => document.querySelector('#login-error-msg').textContent.includes('Elige tu perfil'));
+    await c2.selectOption('#login-profile', 'administrador');
     await c2.fill('#login-username', 'admin');
     await c2.fill('#login-password', 'incorrecta');
     await c2.click('#btn-login-submit');
@@ -114,6 +119,7 @@ await test('No hay funciones globales para saltarse el login', async () => {
 });
 
 await test('Usuario suspendido no puede entrar', async () => {
+    await c2.selectOption('#login-profile', 'patrullero');
     await c2.fill('#login-username', 'susp');
     await c2.fill('#login-password', 'clave-segura-1');
     await c2.click('#btn-login-submit');
@@ -389,7 +395,50 @@ await test('Configuración: crear perfil vía función de administración', asyn
     await c2.fill('#usr-new-password', 'otra-clave-123');
     await c2.click('#new-user-form button[type="submit"]');
     await c2.waitForFunction(() => document.querySelector('#cfg-users-list').textContent.includes('@nueva'));
+    const creada = await c2.evaluate(() => window.__mockDb().perfiles.find((u) => u.username === 'nueva'));
+    assert(creada.cargo === 'patrullero' && creada.rol === 'patrullero', `perfil creado: ${JSON.stringify(creada)}`);
     await c2.click('[data-action="load-audit"]');
+});
+
+await test('Administrador cambia el perfil de una cuenta', async () => {
+    await c2.selectOption('[data-user-cargo="u-nueva"]', 'director');
+    await c2.waitForSelector('#confirm-modal-ok');
+    assert((await c2.textContent('#confirm-modal-msg')).includes('«Director de Seguridad»'), 'mensaje de confirmación');
+    await c2.click('#confirm-modal-ok');
+    await c2.waitForFunction(() => window.__mockDb().perfiles.find((u) => u.username === 'nueva').cargo === 'director');
+    const u = await c2.evaluate(() => window.__mockDb().perfiles.find((x) => x.username === 'nueva'));
+    assert(u.rol === 'ejecutivo', `rol tras cambio: ${u.rol}`);
+    assert(!(await c2.$('[data-user-cargo="u-c2"]')), 'el administrador puede cambiarse su propio perfil');
+});
+
+await test('Login: el perfil elegido debe coincidir con la cuenta', async () => {
+    const l = await ctx.newPage(); watch(l, 'perfil');
+    await l.goto(BASE + '/index.html');
+    await l.selectOption('#login-profile', 'alcalde');
+    assert(await l.isHidden('#login-dual-wrap'), 'vista dual ofrecida a un perfil ejecutivo');
+    await l.fill('#login-username', 'admin');
+    await l.fill('#login-password', 'clave-segura-1');
+    await l.click('#btn-login-submit');
+    await l.waitForSelector('#login-error-msg:not(.hidden)');
+    const msg = await l.textContent('#login-error-msg');
+    assert(msg.includes('«Alcalde»') && msg.includes('«Administrador»'), `mensaje: ${msg}`);
+    assert(await l.isHidden('#app-header'), 'entró con un perfil que no es suyo');
+    await l.screenshot({ path: path.join(ROOT, 'tests/out-login-perfil.png') });
+    // Un Puesto de Mando no puede entrar como Administrador…
+    await login(l, 'operador', { perfil: 'administrador' }).catch(() => {});
+    assert(await l.isHidden('#app-header'), 'Puesto de Mando entró como Administrador');
+    // …pero sí como Puesto de Mando, sin gestión de usuarios.
+    await login(l, 'operador');
+    assert((await l.textContent('#header-role-subtitle')).includes('Puesto de Mando'), 'subtítulo del perfil');
+    await l.click('#c2-nav-config');
+    assert(await l.isHidden('#cfg-users-section'), 'Puesto de Mando ve la gestión de usuarios');
+    await l.click('[data-action="logout"]');
+    // El Administrador puede entrar como Puesto de Mando (sin gestión de usuarios).
+    await login(l, 'admin', { perfil: 'puesto_mando' });
+    await l.click('#c2-nav-config');
+    assert(await l.isHidden('#cfg-users-section'), 'gestión de usuarios visible al entrar como Puesto de Mando');
+    await l.click('[data-action="logout"]');
+    await l.close();
 });
 
 await test('Vista móvil (390 px): sin desbordes horizontales', async () => {

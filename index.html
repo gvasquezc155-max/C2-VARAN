@@ -44,6 +44,20 @@
 
             <form id="login-form" class="space-y-4" novalidate>
                 <div>
+                    <label for="login-profile" class="field-label">Perfil</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-id-badge absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true"></i>
+                        <select id="login-profile" name="perfil" required class="field pl-10 font-semibold">
+                            <option value="">Elige tu perfil…</option>
+                            <option value="administrador">Administrador</option>
+                            <option value="puesto_mando">Puesto de Mando</option>
+                            <option value="director">Director de Seguridad</option>
+                            <option value="alcalde">Alcalde</option>
+                            <option value="patrullero">Patrullero / Inspector</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
                     <label for="login-username" class="field-label">Usuario</label>
                     <div class="relative">
                         <i class="fa-solid fa-user absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true"></i>
@@ -61,9 +75,9 @@
                     </div>
                 </div>
 
-                <label class="flex items-start gap-2 text-sm text-slate-300 cursor-pointer select-none">
+                <label id="login-dual-wrap" hidden class="flex items-start gap-2 text-sm text-slate-300 cursor-pointer select-none">
                     <input type="checkbox" id="login-dual-mode" class="mt-0.5 w-4 h-4 rounded">
-                    <span>Si soy Puesto de Mando C2, abrir en <strong class="text-white">Vista Dual (C2 + Móvil)</strong></span>
+                    <span>Abrir en <strong class="text-white">Vista Dual (C2 + Móvil)</strong></span>
                 </label>
 
                 <p id="login-error-msg" role="alert" class="hidden text-sm text-red-200 font-semibold bg-red-950/60 border border-red-500/50 rounded-xl px-3 py-2"></p>
@@ -502,7 +516,7 @@
                         </form>
                     </section>
 
-                    <section class="panel border-blue-500/40 p-5 space-y-4" aria-labelledby="h-perfiles">
+                    <section id="cfg-users-section" hidden class="panel border-blue-500/40 p-5 space-y-4" aria-labelledby="h-perfiles">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <h3 id="h-perfiles" class="text-base font-extrabold text-white flex items-center gap-2">
@@ -531,11 +545,13 @@
                                     <p id="usr-password-help" class="text-xs text-slate-400 mt-1">Mínimo 8 caracteres</p>
                                 </div>
                                 <div>
-                                    <label for="usr-new-role" class="field-label">Rol</label>
+                                    <label for="usr-new-role" class="field-label">Perfil</label>
                                     <select id="usr-new-role" class="field font-semibold">
-                                        <option value="patrullero">Patrullero en terreno</option>
-                                        <option value="ejecutivo">Alcalde / Director Seguridad</option>
-                                        <option value="c2">Puesto de Mando C2</option>
+                                        <option value="patrullero">Patrullero / Inspector</option>
+                                        <option value="puesto_mando">Puesto de Mando</option>
+                                        <option value="director">Director de Seguridad</option>
+                                        <option value="alcalde">Alcalde</option>
+                                        <option value="administrador">Administrador</option>
                                     </select>
                                 </div>
                                 <div>

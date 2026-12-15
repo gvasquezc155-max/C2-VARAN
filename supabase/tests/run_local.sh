@@ -26,6 +26,8 @@ $PSQL -d varan -f "$DIR/../migrations/20261215030000_varan_v10_areas_asignacion.
 $PSQL -d varan -f "$DIR/../migrations/20261215030000_varan_v10_areas_asignacion.sql"
 $PSQL -d varan -f "$DIR/../migrations/20261215040000_varan_v10_puesto_mando.sql"
 $PSQL -d varan -f "$DIR/../migrations/20261215040000_varan_v10_puesto_mando.sql"
+$PSQL -d varan -f "$DIR/../migrations/20261215050000_varan_v10_perfil_cargo.sql"
+$PSQL -d varan -f "$DIR/../migrations/20261215050000_varan_v10_perfil_cargo.sql"
 $PSQL -d varan -c "do \$\$ begin
   assert has_table_privilege('service_role', 'public.perfiles', 'SELECT,INSERT,UPDATE'), 'service_role sobre perfiles';
   assert has_table_privilege('service_role', 'public.unidades', 'UPDATE'), 'service_role sobre unidades';
@@ -45,6 +47,21 @@ $PSQL -d varan_parcial -f "$DIR/../migrations/20261215010000_varan_v10_columnas_
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261215020000_varan_v10_mensajes_novedad.sql"
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261215030000_varan_v10_areas_asignacion.sql"
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261215040000_varan_v10_puesto_mando.sql"
+# Cuentas creadas antes de la migración de cargos (sin columna cargo).
+$PSQL -d varan_parcial -c "insert into auth.users values ('a0000000-0000-0000-0000-000000000001', 'a@varan.local'),
+  ('a0000000-0000-0000-0000-000000000002', 'e@varan.local'), ('a0000000-0000-0000-0000-000000000003', 'p@varan.local');
+  insert into perfiles (id, username, nombre, rol, activo) values
+  ('a0000000-0000-0000-0000-000000000001', 'jefe', 'Jefe', 'c2', true),
+  ('a0000000-0000-0000-0000-000000000002', 'dir', 'Director', 'ejecutivo', true),
+  ('a0000000-0000-0000-0000-000000000003', 'insp', 'Inspector', 'patrullero', true);" >/dev/null
+$PSQL -d varan_parcial -f "$DIR/../migrations/20261215050000_varan_v10_perfil_cargo.sql"
+$PSQL -d varan_parcial -f "$DIR/../migrations/20261215050000_varan_v10_perfil_cargo.sql"
+$PSQL -d varan_parcial -c "do \$\$ begin
+  assert (select cargo from perfiles where username = 'jefe') = 'administrador', 'C2 existente queda administrador';
+  assert (select cargo from perfiles where username = 'dir') = 'director', 'ejecutivo existente queda director';
+  assert (select cargo from perfiles where username = 'insp') = 'patrullero', 'patrullero existente';
+end \$\$;"
+echo "Respaldo de cargos: OK"
 $PSQL -d varan_parcial -c "do \$\$ begin
   assert (select creado_at from novedades where id = 'NOV-1') = '2026-12-01T22:30:00Z'::timestamptz, 'backfill desde created_at';
   assert (select creado_at from novedades where id = 'NOV-2') is not null, 'backfill sin fecha';

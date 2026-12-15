@@ -32,10 +32,30 @@ Luego `supabase/migrations/20261215030000_varan_v10_areas_asignacion.sql`,
 que permite asignar un área a varias patrullas (cada una recibe la orden) y
 valida las coordenadas de las áreas.
 
-Y por último `supabase/migrations/20261215040000_varan_v10_puesto_mando.sql`,
+Luego `supabase/migrations/20261215040000_varan_v10_puesto_mando.sql`,
 que guarda la ubicación del Puesto de Mando. El C2 la cambia en
 **Configuración → Ubicación del Puesto de Mando** (latitud y longitud); mientras
 no se fije, la app usa `BASE` y `BASE_NOMBRE` de `js/config.js`.
+
+Y por último `supabase/migrations/20261215050000_varan_v10_perfil_cargo.sql`,
+que agrega el **perfil** (`perfiles.cargo`) que se elige en el login:
+
+| Perfil en el login      | `cargo`         | Rol de permisos | Qué hace |
+|-------------------------|-----------------|-----------------|----------|
+| Administrador           | `administrador` | `c2`            | Todo lo del Puesto de Mando y además gestiona usuarios |
+| Puesto de Mando         | `puesto_mando`  | `c2`            | Mando y control, sin gestión de usuarios |
+| Director de Seguridad   | `director`      | `ejecutivo`     | Analítica |
+| Alcalde                 | `alcalde`       | `ejecutivo`     | Analítica |
+| Patrullero / Inspector  | `patrullero`    | `patrullero`    | App móvil |
+
+Las cuentas C2 que ya existían quedan como **Administrador** (nadie pierde la
+gestión de usuarios) y las ejecutivas como **Director de Seguridad**; el
+Administrador las cambia en **Configuración → Perfiles y accesos**. Si se elige
+un perfil que no corresponde a la cuenta, el ingreso se rechaza. El
+Administrador también puede entrar como Puesto de Mando. Tras esta migración
+hay que **volver a desplegar la Edge Function** `admin-usuarios`
+(`supabase functions deploy admin-usuarios`), que ahora exige el perfil
+Administrador.
 
 Es idempotente (se puede ejecutar de nuevo sin daño) y:
 

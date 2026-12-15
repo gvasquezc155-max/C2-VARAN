@@ -8,17 +8,18 @@
 'use strict';
 const DBKEY = '__mockdb';
 const USERS = {
-    'admin@varan.local': { id: 'u-c2', password: 'clave-segura-1', username: 'admin', nombre: 'Comandante Rojas', rol: 'c2', unidad_asignada: '' },
-    'pat1@varan.local': { id: 'u-p1', password: 'clave-segura-1', username: 'pat1', nombre: 'Inspector Soto', rol: 'patrullero', unidad_asignada: 'MOVIL-01' },
-    'alcalde@varan.local': { id: 'u-ej', password: 'clave-segura-1', username: 'alcalde', nombre: 'Alcaldesa Díaz', rol: 'ejecutivo', unidad_asignada: '' },
-    'susp@varan.local': { id: 'u-su', password: 'clave-segura-1', username: 'susp', nombre: 'Suspendido', rol: 'patrullero', unidad_asignada: '', activo: false },
+    'admin@varan.local': { id: 'u-c2', password: 'clave-segura-1', username: 'admin', nombre: 'Comandante Rojas', rol: 'c2', cargo: 'administrador', unidad_asignada: '' },
+    'operador@varan.local': { id: 'u-op', password: 'clave-segura-1', username: 'operador', nombre: 'Operador Mena', rol: 'c2', cargo: 'puesto_mando', unidad_asignada: '' },
+    'pat1@varan.local': { id: 'u-p1', password: 'clave-segura-1', username: 'pat1', nombre: 'Inspector Soto', rol: 'patrullero', cargo: 'patrullero', unidad_asignada: 'MOVIL-01' },
+    'alcalde@varan.local': { id: 'u-ej', password: 'clave-segura-1', username: 'alcalde', nombre: 'Alcaldesa Díaz', rol: 'ejecutivo', cargo: 'alcalde', unidad_asignada: '' },
+    'susp@varan.local': { id: 'u-su', password: 'clave-segura-1', username: 'susp', nombre: 'Suspendido', rol: 'patrullero', cargo: 'patrullero', unidad_asignada: '', activo: false },
 };
 const TABLES = ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'novedades_ocultas', 'bitacora', 'perfiles', 'mensajes_novedad', 'puesto_mando'];
 
 function load() {
     try { const v = JSON.parse(localStorage.getItem(DBKEY)); if (v) return v; } catch { /* vacío */ }
     const db = Object.fromEntries(TABLES.map((t) => [t, []]));
-    db.perfiles = Object.values(USERS).map((u) => ({ id: u.id, username: u.username, nombre: u.nombre, rol: u.rol, unidad_asignada: u.unidad_asignada, activo: u.activo !== false, created_at: '2026-12-01T12:00:00Z' }));
+    db.perfiles = Object.values(USERS).map((u) => ({ id: u.id, username: u.username, nombre: u.nombre, rol: u.rol, cargo: u.cargo, unidad_asignada: u.unidad_asignada, activo: u.activo !== false, created_at: '2026-12-01T12:00:00Z' }));
     return db;
 }
 let db = load();
@@ -352,9 +353,15 @@ window.supabase = {
             functions: {
                 async invoke(name, { body }) {
                     const p = perfil();
-                    if (name !== 'admin-usuarios' || p?.rol !== 'c2') return { data: null, error: { message: 'No autorizado', context: { json: async () => ({ error: 'No autorizado' }) } } };
+                    const fail = (m) => ({ data: null, error: { message: m, context: { json: async () => ({ error: m }) } } });
+                    if (name !== 'admin-usuarios' || p?.rol !== 'c2' || p?.cargo !== 'administrador') return fail('Solo el Administrador gestiona usuarios');
+                    const ROL = { administrador: 'c2', puesto_mando: 'c2', director: 'ejecutivo', alcalde: 'ejecutivo', patrullero: 'patrullero' };
+                    if ((body.accion === 'crear' || body.accion === 'cambiar_perfil') && !ROL[body.cargo]) return fail('Perfil inválido');
+                    if (body.accion === 'cambiar_perfil' && body.id === p.id && body.cargo !== 'administrador') return fail('No puede quitarse a sí mismo el perfil de Administrador');
+                    window.__lastAdminCall = body;
                     commit(() => {
-                        if (body.accion === 'crear') db.perfiles.push({ id: `u-${body.username}`, username: body.username, nombre: body.nombre, rol: body.rol, unidad_asignada: body.unidad_asignada, activo: true, created_at: now() });
+                        if (body.accion === 'crear') db.perfiles.push({ id: `u-${body.username}`, username: body.username, nombre: body.nombre, rol: ROL[body.cargo], cargo: body.cargo, unidad_asignada: body.unidad_asignada, activo: true, created_at: now() });
+                        if (body.accion === 'cambiar_perfil') Object.assign(db.perfiles.find((x) => x.id === body.id), { cargo: body.cargo, rol: ROL[body.cargo] });
                         if (body.accion === 'activar') db.perfiles.find((x) => x.id === body.id).activo = body.activo;
                         if (body.accion === 'eliminar') db.perfiles = db.perfiles.filter((x) => x.id !== body.id);
                     });
