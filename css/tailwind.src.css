@@ -1,0 +1,82 @@
+@font-face { font-family: 'Inter Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('../vendor/fonts/inter-latin.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Inter Variable'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('../vendor/fonts/inter-latin-ext.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'JetBrains Mono Variable'; font-style: normal; font-display: swap; font-weight: 100 800;
+  src: url('../vendor/fonts/jetbrains-mono-latin.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JetBrains Mono Variable'; font-style: normal; font-display: swap; font-weight: 100 800;
+  src: url('../vendor/fonts/jetbrains-mono-latin-ext.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body { @apply bg-tactical-bg text-slate-100 font-sans antialiased; overflow-x: hidden; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid #60A5FA; outline-offset: 2px; }
+  .tabular { font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  .field-label { @apply block text-xs font-bold uppercase tracking-wide text-slate-300 mb-1; }
+  .field { @apply w-full bg-tactical-card border border-slate-600 rounded-xl px-3 py-2 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-blue-400; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-xl font-bold text-sm px-3.5 py-2 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer; }
+  .btn-primary { @apply btn bg-blue-600 hover:bg-blue-500 text-white; }
+  .btn-success { @apply btn bg-emerald-600 hover:bg-emerald-500 text-white; }
+  .btn-ghost { @apply btn bg-tactical-card hover:bg-slate-800 border border-slate-600 text-slate-100; }
+  .btn-warn { @apply btn bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-200; }
+  .btn-danger { @apply btn bg-red-700/30 hover:bg-red-700/50 border border-red-500/60 text-red-200; }
+  .btn-icon { @apply btn px-2.5; }
+  .panel { @apply bg-tactical-panel border border-tactical-border rounded-2xl; }
+  .chip { @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold; }
+  .tab-btn { @apply cursor-pointer px-3 py-2 rounded-lg text-sm font-bold text-slate-300 hover:text-white flex items-center gap-1.5; }
+  .tab-btn[aria-selected="true"] { @apply bg-blue-600 text-white shadow; }
+  .mob-tab-btn { @apply cursor-pointer min-h-[44px] px-2 rounded-lg text-sm font-bold text-slate-300 flex items-center justify-center gap-1.5; }
+  .mob-tab-btn[aria-selected="true"] { @apply bg-blue-600 text-white shadow; }
+  .seg-btn { @apply cursor-pointer py-1.5 rounded-md text-xs font-bold text-slate-300 hover:text-white; }
+  .seg-btn[aria-pressed="true"] { @apply bg-blue-600 text-white; }
+  .modal-backdrop { @apply fixed inset-0 bg-black/80 flex items-center justify-center p-3; }
+}
+
+/* Mapa: popups oscuros */
+.leaflet-container { background: #0B1120 !important; font-family: inherit !important; }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip {
+  background-color: #111827 !important; color: #F9FAFB !important;
+  border: 1px solid #374151; border-radius: 0.75rem !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.7) !important;
+}
+.leaflet-popup-content { margin: 10px 12px !important; }
+.leaflet-control-attribution { background: rgba(11, 17, 32, 0.75) !important; color: #94A3B8 !important; }
+.leaflet-control-attribution a { color: #93C5FD !important; }
+.marker-cluster-custom { background: rgba(251, 191, 36, 0.25); border-radius: 9999px; }
+.marker-cluster-custom div { background: #B45309; color: #fff; border-radius: 9999px; width: 32px; height: 32px;
+  margin: 4px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; border: 2px solid #FDE68A; }
+
+/* Pulso de unidades / S.O.S. */
+@keyframes pulse-ring { 0% { transform: scale(0.8); opacity: 0.9; } 100% { transform: scale(2.3); opacity: 0; } }
+.sos-pulse::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; background-color: #EF4444;
+  animation: pulse-ring 1.3s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; z-index: -1; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* Informe ejecutivo imprimible (Imprimir / Guardar PDF) */
+@media print {
+  body { background: #fff !important; color: #111 !important; }
+  .no-print, header, nav, .leaflet-control-container, #toast-container, #sos-global-banner { display: none !important; }
+  .print-only { display: block !important; }
+  .panel { background: #fff !important; border-color: #ccc !important; color: #111 !important; break-inside: avoid; }
+  .panel * { color: #111 !important; }
+  #c2-tab-analitica { overflow: visible !important; padding: 0 !important; }
+  #panel-c2-view { min-height: 0 !important; border: 0 !important; }
+}
+.print-only { display: none; }
+
+.heat-legend-bar { background: linear-gradient(90deg, #1E3A8A, #0EA5E9, #FACC15, #F97316, #DC2626); }
+body.role-ejecutivo .c2-only, body.role-mobile .c2-only { display: none !important; }

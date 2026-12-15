@@ -1,0 +1,209 @@
+-- Pruebas de permisos y RPC tras la migración v10.
+-- Cada bloque cambia de identidad con SET ROLE + request.jwt.claim.sub, como hace PostgREST.
+\set ON_ERROR_STOP 1
+\set c2 '''aaaaaaaa-0000-0000-0000-000000000001'''
+\set p1 '''bbbbbbbb-0000-0000-0000-000000000002'''
+\set p2 '''cccccccc-0000-0000-0000-000000000003'''
+\set ej '''dddddddd-0000-0000-0000-000000000004'''
+\set su '''eeeeeeee-0000-0000-0000-000000000005'''
+
+insert into auth.users values (:c2, 'admin@varan.local'), (:p1, 'p1@varan.local'),
+  (:p2, 'p2@varan.local'), (:ej, 'alcalde@varan.local'), (:su, 'sus@varan.local');
+insert into public.perfiles (id, username, nombre, rol, activo) values
+  (:c2, 'admin', 'Comandante', 'c2', true), (:p1, 'patrulla01', 'Insp. Uno', 'patrullero', true),
+  (:p2, 'patrulla02', 'Insp. Dos', 'patrullero', true), (:ej, 'alcalde', 'Alcalde', 'ejecutivo', true),
+  (:su, 'suspendido', 'Ex Insp.', 'patrullero', false);
+
+\echo '1. Fechas heredadas convertidas a creado_at'
+do $$ begin
+  assert (select creado_at from novedades where id = 'NOV-000001') = '2026-12-01T22:30:00Z'::timestamptz, 'backfill ISO';
+  assert (select creado_at from novedades where id = 'NOV-000002') > now() - interval '1 minute', 'backfill fecha rota';
+  assert (select criticidad from novedades where id = 'NOV-000001') is null, 'filas heredadas intactas';
+end $$;
+
+\echo '2. anon no accede a nada'
+set role anon;
+do $$ begin
+  begin perform 1 from public.unidades; assert false, 'anon leyó unidades';
+  exception when insufficient_privilege then null; end;
+  begin perform public.estadisticas(); assert false, 'anon ejecutó RPC';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+\echo '3. Tabla heredada usuarios bloqueada para authenticated'
+set role authenticated; select set_config('request.jwt.claim.sub', :c2, false);
+do $$ begin
+  begin perform 1 from public.usuarios; assert false, 'usuarios legible';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+\echo '4. Patrullero: sin escritura directa; turno, novedad idempotente y S.O.S. por RPC'
+set role authenticated; select set_config('request.jwt.claim.sub', :p1, false);
+do $$
+declare v jsonb; n int;
+begin
+  begin insert into unidades (id) values ('HACK-1'); assert false, 'insert directo en unidades';
+  exception when insufficient_privilege then null; end;
+  -- Con RLS un UPDATE no autorizado no falla: simplemente no toca filas.
+  update novedades set estado_c2 = 'CERRADA';
+  get diagnostics n = row_count;
+  assert n = 0, 'update directo en novedades modificó filas';
+  update unidades set estado = 'SOS';
+  get diagnostics n = row_count;
+  assert n = 0, 'update directo en unidades modificó filas';
+  assert (select count(*) from novedades) = 0, 'patrullero ve novedades ajenas';
+
+  v := iniciar_turno('movil-02', 'Insp. Uno', 'moto', 2, 'EN_PATRULLA', -33.03, -71.56);
+  assert v->>'id' = 'MOVIL-02' and (v->>'usuario_id')::uuid = auth.uid(), 'iniciar_turno';
+  perform reportar_posicion(-33.031, -71.561, 22, 8, 90);
+  perform registrar_novedad('11111111-1111-4111-8111-111111111111', 'COMERCIO', 'Comercio ambulante',
+                            'Calle Valparaíso', -33.031, -71.561, 8, now(), null, null, null);
+  perform registrar_novedad('11111111-1111-4111-8111-111111111111', 'COMERCIO', 'dup', 'dup',
+                            0, 0, 8, now(), null, null, null);
+  assert (select count(*) from novedades where id = '11111111-1111-4111-8111-111111111111') = 1, 'idempotencia';
+  assert (select descripcion from novedades where id = '11111111-1111-4111-8111-111111111111') = 'Calle Valparaíso', 'reintento no sobrescribe';
+  assert (select criticidad from novedades where id = '11111111-1111-4111-8111-111111111111') = 'MEDIA', 'criticidad';
+  -- Reporte nocturno: 02:00 UTC del 2 dic = 23:00 del 1 dic en Chile
+  perform registrar_novedad('22222222-2222-4222-8222-222222222222', 'ASEO', 'Basura', 'noche',
+                            -33.03, -71.56, 10, '2026-12-02T02:00:00Z', null, null, null);
+  begin
+    perform registrar_novedad('33333333-3333-4333-8333-333333333333', 'ASEO', 'x', 'x', -33, -71, 5, now(),
+                              'otro-usuario/foto.jpg', null, null);
+    assert false, 'ruta de foto ajena aceptada';
+  exception when raise_exception then null; end;
+  perform activar_sos('44444444-4444-4444-8444-444444444444', -33.032, -71.562, 6, now());
+  assert (select estado from unidades where id = 'MOVIL-02') = 'SOS', 'unidad en SOS';
+  assert (select criticidad from novedades where id = '44444444-4444-4444-8444-444444444444') = 'CRITICA', 'SOS crítico';
+end $$;
+reset role;
+
+\echo '5. Otro patrullero no puede tomar una unidad en uso'
+set role authenticated; select set_config('request.jwt.claim.sub', :p2, false);
+do $$ begin
+  begin perform iniciar_turno('MOVIL-02', 'Intruso', 'moto', 1, 'EN_PATRULLA'); assert false, 'unidad robada';
+  exception when raise_exception then null; end;
+  perform iniciar_turno('MOVIL-03', 'Insp. Dos', 'infanteria', 1, 'EN_PATRULLA');
+  assert (select count(*) from novedades) = 0, 'p2 ve novedades de p1';
+  begin perform actualizar_novedad_terreno('11111111-1111-4111-8111-111111111111', 'FINALIZAR');
+        assert false, 'p2 cerró novedad ajena';
+  exception when raise_exception then null; end;
+end $$;
+reset role;
+
+\echo '6. C2: despacho atómico, orden, color validado, atención de S.O.S.'
+set role authenticated; select set_config('request.jwt.claim.sub', :c2, false);
+do $$ begin
+  perform despachar_novedad('11111111-1111-4111-8111-111111111111', 'MOVIL-03');
+  assert (select estado_c2 from novedades where id = '11111111-1111-4111-8111-111111111111') = 'EN_ATENCION', 'estado tras despacho';
+  assert (select asignada_at from novedades where id = '11111111-1111-4111-8111-111111111111') is not null, 'asignada_at';
+  assert (select estado from unidades where id = 'MOVIL-03') = 'EN_PROCEDIMIENTO', 'unidad en procedimiento';
+  assert (select count(*) from ordenes where unidad_id = 'MOVIL-03' and estado = 'EMITIDA') = 1, 'orden emitida';
+  -- Reasignar a otra unidad libera la anterior
+  perform despachar_novedad('11111111-1111-4111-8111-111111111111', 'MOVIL-02');
+  assert (select tarea_tipo from unidades where id = 'MOVIL-03') = 'Sin orden asignada', 'unidad anterior liberada';
+  assert (select count(*) from ordenes where unidad_id = 'MOVIL-03' and estado = 'CANCELADA') = 1, 'orden anterior cancelada';
+  perform despachar_novedad('11111111-1111-4111-8111-111111111111', 'MOVIL-03');
+  begin insert into areas_patrulla (id, nombre, color, coords) values ('AREA-2', 'X', 'red" onclick="x', '[]');
+        assert false, 'color malicioso aceptado';
+  exception when check_violation then null; end;
+  insert into areas_patrulla (id, nombre, color, unidad_asignada, coords)
+  values ('AREA-3', 'Plan', '#10B981', 'MOVIL-03', '[[-33,-71],[-33.1,-71],[-33,-71.1]]');
+  perform atender_sos('44444444-4444-4444-8444-444444444444');
+  assert (select atendido_at from novedades where id = '44444444-4444-4444-8444-444444444444') is not null, 'SOS atendido';
+end $$;
+reset role;
+
+\echo '7. Patrullero 2: ve la orden, acusa recibo, llega y finaliza'
+set role authenticated; select set_config('request.jwt.claim.sub', :p2, false);
+do $$
+declare v_orden uuid;
+begin
+  select id into v_orden from ordenes where estado = 'EMITIDA';
+  assert v_orden is not null, 'patrullero no ve su orden';
+  assert (select count(*) from ordenes) = (select count(*) from ordenes where unidad_id = 'MOVIL-03'), 've órdenes ajenas';
+  perform acusar_orden(v_orden);
+  assert (select leida_at from ordenes where id = v_orden) is not null, 'acuse';
+  assert (select count(*) from novedades) = 1, 've la novedad asignada';
+  perform actualizar_novedad_terreno('11111111-1111-4111-8111-111111111111', 'EN_LUGAR');
+  perform actualizar_novedad_terreno('11111111-1111-4111-8111-111111111111', 'FINALIZAR');
+end $$;
+reset role;
+do $$ begin
+  assert (select estado_c2 from novedades where id = '11111111-1111-4111-8111-111111111111') = 'CERRADA', 'cerrada';
+  assert (select en_lugar_at is not null and cerrada_at is not null from novedades
+           where id = '11111111-1111-4111-8111-111111111111'), 'marcas de tiempo';
+  assert (select estado from unidades where id = 'MOVIL-03') = 'EN_PATRULLA', 'unidad liberada';
+  assert (select count(*) from ordenes where novedad_id = '11111111-1111-4111-8111-111111111111'
+           and unidad_id = 'MOVIL-03' and estado = 'CUMPLIDA') = 1, 'orden cumplida';
+  assert (select count(*) from ordenes where novedad_id = '11111111-1111-4111-8111-111111111111'
+           and estado = 'EMITIDA') = 0, 'sin órdenes colgando';
+end $$;
+
+\echo '8. Ejecutivo: solo lectura y estadísticas'
+set role authenticated; select set_config('request.jwt.claim.sub', :ej, false);
+do $$
+declare s jsonb;
+begin
+  begin perform despachar_novedad('11111111-1111-4111-8111-111111111111', 'MOVIL-02'); assert false, 'ejecutivo despachó';
+  exception when insufficient_privilege then null; end;
+  update unidades set estado = 'SOS';
+  assert not exists (select 1 from unidades where estado = 'SOS' and id <> 'MOVIL-02'), 'ejecutivo editó';
+  assert (select count(*) from unidades) = 1 + 2, 'ejecutivo ve unidades';
+  s := estadisticas('2026-11-30', '2026-12-02', null);
+  assert jsonb_array_length(s->'por_dia') = 3, 'días rellenados con cero';
+  assert (s->'por_dia'->1->>'total')::int = 2, 'reporte de las 23:00 Chile cuenta el 1-dic';
+  assert (s->'por_dia'->2->>'total')::int = 0, 'día sin reportes = 0';
+  s := estadisticas(null, null, 'SOS');
+  assert (s->>'total')::int = 1 and (s->>'sos')::int = 1, 'filtro por categoría';
+  assert (s->'tiempos_min'->>'cierre') is null, 'SOS sin cierre';
+  s := estadisticas(null, null, null);
+  assert (s->'tiempos_min'->>'cierre') is not null, 'mediana de cierre';
+  assert (s->'previo') ? 'total', 'periodo previo';
+end $$;
+reset role;
+
+\echo '8b. Patrullero no puede exportar'
+set role authenticated; select set_config('request.jwt.claim.sub', :p1, false);
+do $$ begin
+  begin perform exportar_novedades(null, null, null, 0, 10); assert false, 'patrullero exportó';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+\echo '9. Usuario suspendido no ve nada'
+set role authenticated; select set_config('request.jwt.claim.sub', :su, false);
+do $$ begin
+  assert (select count(*) from unidades) = 0, 'suspendido ve unidades';
+  begin perform iniciar_turno('MOVIL-09', 'x', 'moto', 1, 'EN_PATRULLA'); assert false, 'suspendido inició turno';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+\echo '10. Borrado lógico, bitácora sin telemetría y limpieza'
+set role authenticated; select set_config('request.jwt.claim.sub', :c2, false);
+do $$
+declare v_gps int;
+begin
+  assert (select count(*) from exportar_novedades(null, null, null, 0, 1000)) >= 1, 'exportación';
+  assert not exists (select 1 from exportar_novedades(null, null, null, 0, 1000) e where e ? 'foto'), 'exportación sin foto';
+  perform eliminar_novedad('22222222-2222-4222-8222-222222222222');
+  assert (select eliminado_at from novedades where id = '22222222-2222-4222-8222-222222222222') is not null, 'borrado lógico';
+  assert (estadisticas('2026-12-01', '2026-12-01', null)->>'total')::int = 1, 'estadística excluye eliminadas';
+  assert (select count(*) from bitacora where tabla = 'novedades' and accion = 'UPDATE') > 0, 'bitácora';
+  select count(*) into v_gps from bitacora where tabla = 'unidades' and accion = 'UPDATE'
+     and antes->>'lat' is distinct from despues->>'lat'
+     and (antes - array['lat','lng','velocidad','last_seen','gps_precision','rumbo'])
+       = (despues - array['lat','lng','velocidad','last_seen','gps_precision','rumbo']);
+  assert v_gps = 0, 'telemetría registrada en bitácora';
+  begin perform limpiar_operacion('si'); assert false, 'limpieza sin confirmación';
+  exception when raise_exception then null; end;
+  perform limpiar_operacion('LIMPIAR');
+  assert (select count(*) from unidades) = 0, 'unidades limpias';
+  assert (select count(*) from novedades where eliminado_at is null) = 0, 'novedades archivadas';
+  assert (select count(*) from novedades) > 0, 'novedades conservadas para auditoría';
+end $$;
+reset role;
+
+\echo 'TODAS LAS PRUEBAS SQL PASARON'
