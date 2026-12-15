@@ -5,7 +5,7 @@
 // actualiza también la Content-Security-Policy de index.html.
 window.VARAN_CONFIG = Object.freeze({
     SUPABASE_URL: 'https://voxgxniqrurxeislkpyp.supabase.co',
-    SUPABASE_KEY: 'sb_publishable_JHWEBY3VbZviBTnphdDjjw_Ob2jD3X9',
+    SUPABASE_KEY: 'sb_publishable_AXFlRA7cQxbHRkfvAq7pmw_xoQTL9MT',
     AUTH_EMAIL_DOMAIN: 'varan.local',
     BRAND: 'VARAN C2',
     BASE: Object.freeze({ lat: -33.0245, lng: -71.5518 }),
