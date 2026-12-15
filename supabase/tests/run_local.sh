@@ -15,8 +15,16 @@ $PSQL -c 'create database varan' >/dev/null
 $PSQL -d varan -f "$DIR/00_stub_supabase.sql"
 $PSQL -d varan -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
 echo "Migración aplicada (1ª vez)"
+$PSQL -d varan -f "$DIR/../migrations/20261215000000_varan_v10_permisos_servicio.sql"
 $PSQL -d varan -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
 echo "Migración aplicada (2ª vez, idempotente)"
+$PSQL -d varan -f "$DIR/../migrations/20261215000000_varan_v10_permisos_servicio.sql"
+$PSQL -d varan -c "do \$\$ begin
+  assert has_table_privilege('service_role', 'public.perfiles', 'SELECT,INSERT,UPDATE'), 'service_role sobre perfiles';
+  assert has_table_privilege('service_role', 'public.unidades', 'UPDATE'), 'service_role sobre unidades';
+  assert not has_table_privilege('anon', 'public.perfiles', 'SELECT'), 'anon sin acceso a perfiles';
+end \$\$;"
+echo "Permisos de service_role: OK"
 $PSQL -d varan -f "$DIR/01_pruebas_rls.sql"
 
 # Variante de esquema parcial (sin "timestamp", con created_at)
@@ -24,6 +32,7 @@ $PSQL -c 'create database varan_parcial' >/dev/null
 $PSQL -d varan_parcial -f "$DIR/00b_stub_esquema_parcial.sql"
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
+$PSQL -d varan_parcial -f "$DIR/../migrations/20261215000000_varan_v10_permisos_servicio.sql"
 $PSQL -d varan_parcial -c "do \$\$ begin
   assert (select creado_at from novedades where id = 'NOV-1') = '2026-12-01T22:30:00Z'::timestamptz, 'backfill desde created_at';
   assert (select creado_at from novedades where id = 'NOV-2') is not null, 'backfill sin fecha';
