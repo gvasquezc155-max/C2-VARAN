@@ -272,15 +272,86 @@ await test('CSV completo, sin truncar en # y con fórmulas neutralizadas', async
     assert(!csv.includes('data:image'), 'CSV incluye fotos');
 });
 
-await test('Áreas: dibujar y guardar un área', async () => {
+await test('Mapa táctico muestra el ícono del Puesto de Mando', async () => {
     await c2.click('#c2-nav-tactica');
+    assert(await c2.locator('#c2-map [title="Puesto de Mando C2"]').count() === 1, 'sin ícono del puesto de mando');
+});
+
+await test('C2 cambia la ubicación del Puesto de Mando con latitud y longitud', async () => {
+    await c2.click('#c2-nav-config');
+    await c2.waitForFunction(() => document.querySelector('#base-lat').value !== '');
+    await c2.fill('#base-lat', '-95');
+    await c2.click('#base-form button[type="submit"]');
+    await c2.waitForFunction(() => document.querySelector('#toast-container').textContent.includes('Latitud inválida'));
+    await c2.fill('#base-nombre', 'Central Municipal');
+    await c2.fill('#base-lat', '-33,0301');   // coma decimal
+    await c2.fill('#base-lng', '-71.5402');
+    await c2.click('#base-form button[type="submit"]');
+    await c2.waitForFunction(() => document.querySelector('#toast-container').textContent.includes('-33.03010, -71.54020'));
+    await c2.screenshot({ path: path.join(ROOT, 'tests/out-base.png') });
+    const row = await c2.evaluate(() => window.__mockDb().puesto_mando[0]);
+    assert(row.lat === -33.0301 && row.lng === -71.5402 && row.nombre === 'Central Municipal', `guardado: ${JSON.stringify(row)}`);
+    await c2.click('#c2-nav-tactica');
+    assert(await c2.locator('#c2-map [title="Central Municipal"]').count() === 1, 'el ícono no tomó el nombre nuevo');
+    // El patrullero lo recibe en vivo
+    await pat.waitForFunction(() => !!document.querySelector('#mobile-mini-map [title="Central Municipal"]'), null, { timeout: 5000 });
+    // "lat, lng" pegado en un solo campo
+    await c2.click('#c2-nav-config');
+    await c2.fill('#base-lat', '-33.0245, -71.5518');
+    await c2.fill('#base-lng', '');
+    await c2.click('#base-form button[type="submit"]');
+    await c2.waitForFunction(() => document.querySelector('#base-lng').value === '-71.551800');
+    await c2.click('#c2-nav-tactica');
+});
+
+await test('Áreas: dibujar, asignar a una patrulla y que le llegue la orden', async () => {
     await c2.click('[data-action="draw-start"]');
     const box = await c2.locator('#c2-map').boundingBox();
     for (const [dx, dy] of [[200, 200], [320, 220], [260, 330]]) await c2.mouse.click(box.x + dx, box.y + dy);
     await c2.click('[data-action="draw-finish"]');
+    const lines = (await c2.inputValue('#area-modal-coords')).trim().split('\n');
+    assert(lines.length === 3, `coordenadas dibujadas no aparecen en el formulario (${lines.length})`);
     await c2.fill('#area-modal-name', 'Sector Centro');
+    await c2.locator('#area-modal-units label', { hasText: 'MOVIL-01' }).locator('input').check();
+    await c2.fill('#area-modal-detail', 'Ronda cada 30 minutos');
     await c2.click('#area-form button[type="submit"]');
     await c2.waitForFunction(() => document.querySelector('#c2-areas-sidebar').textContent.includes('Sector Centro'));
+    await pat.waitForFunction(() => !document.querySelector('#mob-assignment-banner').hidden
+        && document.querySelector('#mob-banner-title').textContent.includes('Patrullaje de área: Sector Centro'), null, { timeout: 5000 });
+    assert((await pat.textContent('#mob-banner-text')).includes('Ronda cada 30 minutos'), 'instrucciones del área');
+    await pat.click('[data-action="mob-dismiss-alert"]');
+    await pat.click('#mob-nav-ordenes');
+    assert((await pat.textContent('#mob-assigned-areas-list')).includes('Sector Centro'), 'área no listada para la patrulla');
+    await pat.click('#mob-nav-tactica');
+});
+
+await test('Áreas por coordenadas: valida lo escrito y luego se asigna desde la lista', async () => {
+    await c2.click('[data-action="area-coords"]');
+    await c2.waitForSelector('#c2-area-modal:not([hidden])');
+    await c2.fill('#area-modal-coords', '-33.0245, -71.5518\n-33.0260 x');
+    await c2.waitForFunction(() => document.querySelector('#area-modal-coords-status').textContent.includes('Línea 2'));
+    await c2.fill('#area-modal-coords', '-33.0245, -71.5518\n-33,0260; -71,5490\n-33.0290 -71.5530');
+    await c2.waitForFunction(() => document.querySelector('#area-modal-coords-status').textContent.includes('3 vértices válidos'));
+    await c2.waitForTimeout(400);
+    await c2.screenshot({ path: path.join(ROOT, 'tests/out-area-coords.png') });
+    await c2.fill('#area-modal-name', 'Plaza Norte');
+    await c2.click('#area-form button[type="submit"]');
+    await c2.waitForFunction(() => document.querySelector('#c2-areas-sidebar').textContent.includes('Plaza Norte'));
+    const saved = await c2.evaluate(() => window.__mockDb().areas_patrulla.find((a) => a.nombre === 'Plaza Norte').coords);
+    assert(JSON.stringify(saved) === JSON.stringify([[-33.0245, -71.5518], [-33.026, -71.549], [-33.029, -71.553]]), `coordenadas guardadas: ${JSON.stringify(saved)}`);
+
+    await c2.locator('#c2-areas-sidebar li', { hasText: 'Plaza Norte' }).locator('[data-action="assign-area"]').click();
+    await c2.waitForSelector('#c2-area-assign-modal:not([hidden])');
+    await c2.locator('#area-assign-units label', { hasText: 'MOVIL-01' }).locator('input').check();
+    await c2.click('#area-assign-form button[type="submit"]');
+    await c2.waitForFunction(() => document.querySelector('#toast-container').textContent.includes('orden enviada a MOVIL-01'));
+    await pat.waitForFunction(() => document.querySelector('#mob-banner-title').textContent.includes('Plaza Norte'), null, { timeout: 5000 });
+    // Al quitarla, la orden pendiente de esa área se cancela
+    await c2.locator('#c2-areas-sidebar li', { hasText: 'Plaza Norte' }).locator('[data-action="assign-area"]').click();
+    await c2.locator('#area-assign-units label', { hasText: 'MOVIL-01' }).locator('input').uncheck();
+    await c2.click('#area-assign-form button[type="submit"]');
+    await c2.waitForFunction(() => document.querySelector('#toast-container').textContent.includes('orden cancelada para MOVIL-01'));
+    await pat.click('[data-action="mob-dismiss-alert"]');
 });
 
 await test('Ejecutivo: solo analítica, sin configuración ni acciones de mando', async () => {

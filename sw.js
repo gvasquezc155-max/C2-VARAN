@@ -4,7 +4,7 @@
  * - Supabase y geocodificación: SIEMPRE red (nunca se cachean datos).
  * - Teselas del mapa: caché limitada para zonas ya recorridas.
  */
-const VERSION = 'varan-v10.1.0';
+const VERSION = 'varan-v10.2.0';
 const SHELL = `${VERSION}-shell`;
 const TILES = 'varan-tiles-osm';
 const MAX_TILES = 600;

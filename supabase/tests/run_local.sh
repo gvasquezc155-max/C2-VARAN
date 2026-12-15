@@ -22,6 +22,10 @@ $PSQL -d varan -f "$DIR/../migrations/20261215000000_varan_v10_permisos_servicio
 $PSQL -d varan -f "$DIR/../migrations/20261215010000_varan_v10_columnas_heredadas.sql"
 $PSQL -d varan -f "$DIR/../migrations/20261215020000_varan_v10_mensajes_novedad.sql"
 $PSQL -d varan -f "$DIR/../migrations/20261215020000_varan_v10_mensajes_novedad.sql"
+$PSQL -d varan -f "$DIR/../migrations/20261215030000_varan_v10_areas_asignacion.sql"
+$PSQL -d varan -f "$DIR/../migrations/20261215030000_varan_v10_areas_asignacion.sql"
+$PSQL -d varan -f "$DIR/../migrations/20261215040000_varan_v10_puesto_mando.sql"
+$PSQL -d varan -f "$DIR/../migrations/20261215040000_varan_v10_puesto_mando.sql"
 $PSQL -d varan -c "do \$\$ begin
   assert has_table_privilege('service_role', 'public.perfiles', 'SELECT,INSERT,UPDATE'), 'service_role sobre perfiles';
   assert has_table_privilege('service_role', 'public.unidades', 'UPDATE'), 'service_role sobre unidades';
@@ -39,6 +43,8 @@ $PSQL -d varan_parcial -f "$DIR/../migrations/20261215000000_varan_v10_permisos_
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261215010000_varan_v10_columnas_heredadas.sql"
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261215010000_varan_v10_columnas_heredadas.sql"
 $PSQL -d varan_parcial -f "$DIR/../migrations/20261215020000_varan_v10_mensajes_novedad.sql"
+$PSQL -d varan_parcial -f "$DIR/../migrations/20261215030000_varan_v10_areas_asignacion.sql"
+$PSQL -d varan_parcial -f "$DIR/../migrations/20261215040000_varan_v10_puesto_mando.sql"
 $PSQL -d varan_parcial -c "do \$\$ begin
   assert (select creado_at from novedades where id = 'NOV-1') = '2026-12-01T22:30:00Z'::timestamptz, 'backfill desde created_at';
   assert (select creado_at from novedades where id = 'NOV-2') is not null, 'backfill sin fecha';

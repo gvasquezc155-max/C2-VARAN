@@ -220,6 +220,9 @@
                             <button type="button" data-action="draw-start" id="btn-draw-area" class="btn py-1.5 bg-emerald-600/25 border border-emerald-500/50 text-emerald-100 c2-only">
                                 <i class="fa-solid fa-draw-polygon" aria-hidden="true"></i> <span>Dibujar Área</span>
                             </button>
+                            <button type="button" data-action="area-coords" id="btn-area-coords" class="btn py-1.5 bg-emerald-600/25 border border-emerald-500/50 text-emerald-100 c2-only">
+                                <i class="fa-solid fa-keyboard" aria-hidden="true"></i> <span>Área por coordenadas</span>
+                            </button>
                             <button type="button" data-action="fit-map" class="btn-ghost btn-icon py-1.5" aria-label="Encuadrar todo en el mapa">
                                 <i class="fa-solid fa-expand" aria-hidden="true"></i>
                             </button>
@@ -239,6 +242,7 @@
                             <span class="flex items-center gap-1"><i class="fa-solid fa-truck-pickup text-blue-300" aria-hidden="true"></i> Camioneta</span>
                             <span class="flex items-center gap-1"><i class="fa-solid fa-motorcycle text-amber-300" aria-hidden="true"></i> Moto</span>
                             <span class="flex items-center gap-1"><i class="fa-solid fa-person-walking text-emerald-300" aria-hidden="true"></i> Infantería</span>
+                            <span class="flex items-center gap-1"><i class="fa-solid fa-tower-broadcast text-amber-300" aria-hidden="true"></i> Puesto de mando</span>
                             <span class="flex items-center gap-1"><i class="fa-solid fa-location-pin text-slate-300" aria-hidden="true"></i> Novedad</span>
                             <span class="flex items-center gap-1 opacity-60"><i class="fa-solid fa-signal" aria-hidden="true"></i> Sin señal</span>
                         </div>
@@ -468,6 +472,35 @@
             <!-- PESTAÑA: CONFIGURACIÓN -->
             <div id="c2-tab-config" role="tabpanel" aria-labelledby="c2-nav-config" hidden class="flex-1 overflow-y-auto p-4 sm:p-6">
                 <div class="max-w-4xl mx-auto space-y-5">
+
+                    <section class="panel border-amber-400/40 p-5 space-y-3" aria-labelledby="h-base">
+                        <div>
+                            <h3 id="h-base" class="text-base font-extrabold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-tower-broadcast text-amber-300" aria-hidden="true"></i> Ubicación del Puesto de Mando
+                            </h3>
+                            <p class="text-sm text-slate-300">Define dónde aparece el ícono «C2» en los mapas de todos los usuarios. Se actualiza en vivo.</p>
+                        </div>
+                        <form id="base-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end" novalidate>
+                            <div class="lg:col-span-2">
+                                <label for="base-nombre" class="field-label">Nombre</label>
+                                <input type="text" id="base-nombre" maxlength="80" class="field" placeholder="Puesto de Mando C2">
+                            </div>
+                            <div>
+                                <label for="base-lat" class="field-label">Latitud</label>
+                                <input type="text" id="base-lat" inputmode="decimal" autocomplete="off" spellcheck="false" class="field font-mono" placeholder="-33.02450" aria-describedby="base-help">
+                            </div>
+                            <div>
+                                <label for="base-lng" class="field-label">Longitud</label>
+                                <input type="text" id="base-lng" inputmode="decimal" autocomplete="off" spellcheck="false" class="field font-mono" placeholder="-71.55180" aria-describedby="base-help">
+                            </div>
+                            <p id="base-help" class="text-xs text-slate-400 sm:col-span-2 lg:col-span-4">Grados decimales; se acepta punto o coma (ej. -33.0245 o -33,0245). También puede pegar «latitud, longitud» en el campo Latitud.</p>
+                            <div class="flex flex-wrap gap-2 justify-end sm:col-span-2 lg:col-span-4">
+                                <button type="button" data-action="base-locate" class="btn-ghost"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i> Usar mi ubicación actual</button>
+                                <button type="button" data-action="base-show" class="btn-ghost"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> Ver en el mapa</button>
+                                <button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Guardar ubicación</button>
+                            </div>
+                        </form>
+                    </section>
 
                     <section class="panel border-blue-500/40 p-5 space-y-4" aria-labelledby="h-perfiles">
                         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -910,25 +943,61 @@
     </div>
 
     <div id="c2-area-modal" hidden class="modal-backdrop z-[2065]">
-        <form id="area-form" role="dialog" aria-modal="true" aria-labelledby="area-modal-title" class="panel border-emerald-500/40 max-w-md w-full p-5 space-y-4 shadow-2xl" novalidate>
-            <h2 id="area-modal-title" class="text-base font-extrabold text-white">Guardar nueva área de patrulla</h2>
-            <div>
-                <label for="area-modal-name" class="field-label">Nombre del sector / cuadrante</label>
-                <input type="text" id="area-modal-name" maxlength="60" placeholder="Sector Borde Costero" class="field font-bold">
+        <form id="area-form" role="dialog" aria-modal="true" aria-labelledby="area-modal-title" class="panel border-emerald-500/40 max-w-lg w-full p-5 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto" novalidate>
+            <div class="flex items-center justify-between border-b border-tactical-border pb-2">
+                <h2 id="area-modal-title" class="text-base font-extrabold text-white">Guardar nueva área de patrulla</h2>
+                <button type="button" data-action="close-modal" class="btn-ghost btn-icon" aria-label="Cerrar"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             </div>
-            <div class="grid grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-[1fr_auto] gap-2.5">
+                <div>
+                    <label for="area-modal-name" class="field-label">Nombre del sector / cuadrante</label>
+                    <input type="text" id="area-modal-name" maxlength="60" placeholder="Sector Borde Costero" class="field font-bold">
+                </div>
                 <div>
                     <label for="area-modal-color" class="field-label">Color</label>
-                    <input type="color" id="area-modal-color" value="#10B981" class="w-full h-10 bg-tactical-card border border-slate-600 rounded-xl p-1">
+                    <input type="color" id="area-modal-color" value="#10B981" class="w-16 h-10 bg-tactical-card border border-slate-600 rounded-xl p-1">
                 </div>
-                <div>
-                    <label for="area-modal-unit" class="field-label">Asignar patrulla</label>
-                    <select id="area-modal-unit" class="field font-semibold"></select>
-                </div>
+            </div>
+            <div>
+                <label for="area-modal-coords" class="field-label">Vértices del área (latitud, longitud — uno por línea)</label>
+                <textarea id="area-modal-coords" rows="5" spellcheck="false" aria-describedby="area-modal-coords-help area-modal-coords-status"
+                    placeholder="-33.02450, -71.55180&#10;-33.02600, -71.54900&#10;-33.02900, -71.55300" class="field font-mono text-sm resize-y"></textarea>
+                <p id="area-modal-coords-help" class="text-xs text-slate-400 mt-1">Mínimo 3 puntos. Se acepta «-33.0245, -71.5518», «-33.0245 -71.5518» o «-33,0245; -71,5518». Los puntos dibujados en el mapa aparecen aquí y se pueden corregir.</p>
+                <p id="area-modal-coords-status" class="text-xs font-semibold mt-1" role="status"></p>
+            </div>
+            <fieldset>
+                <legend class="field-label">Asignar a patrullas (reciben la orden al guardar)</legend>
+                <div id="area-modal-units" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto"></div>
+            </fieldset>
+            <div>
+                <label for="area-modal-detail" class="field-label">Instrucciones para la patrulla (opcional)</label>
+                <textarea id="area-modal-detail" rows="2" maxlength="1000" placeholder="Ronda preventiva cada 30 minutos…" class="field resize-none"></textarea>
             </div>
             <div class="flex gap-2 justify-end">
                 <button type="button" data-action="close-modal" class="btn-ghost">Cancelar</button>
                 <button type="submit" class="btn-success">Guardar área</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="c2-area-assign-modal" hidden class="modal-backdrop z-[2066]">
+        <form id="area-assign-form" role="dialog" aria-modal="true" aria-labelledby="area-assign-title" class="panel border-emerald-500/40 max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto" novalidate>
+            <div class="flex items-center justify-between border-b border-tactical-border pb-2">
+                <h2 id="area-assign-title" class="text-base font-extrabold text-white">Asignar patrullas a <span id="area-assign-name" class="text-emerald-300"></span></h2>
+                <button type="button" data-action="close-modal" class="btn-ghost btn-icon" aria-label="Cerrar"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+            <fieldset>
+                <legend class="field-label">Patrullas asignadas</legend>
+                <div id="area-assign-units" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto"></div>
+            </fieldset>
+            <div>
+                <label for="area-assign-detail" class="field-label">Instrucciones para la patrulla (opcional)</label>
+                <textarea id="area-assign-detail" rows="3" maxlength="1000" placeholder="Ronda preventiva cada 30 minutos…" class="field resize-none"></textarea>
+            </div>
+            <p class="text-xs text-slate-300">Cada patrulla marcada recibe una orden con aviso sonoro y acuse de recibo. A las que desmarque se les cancela la orden pendiente de esta área.</p>
+            <div class="flex gap-2 justify-end">
+                <button type="button" data-action="close-modal" class="btn-ghost">Cancelar</button>
+                <button type="submit" class="btn-success"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Enviar orden</button>
             </div>
         </form>
     </div>

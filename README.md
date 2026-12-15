@@ -6,7 +6,8 @@ y **dirección ejecutiva** de seguridad.
 - **Puesto de Mando C2**: mapa táctico en vivo (AVL), novedades con despacho
   por cercanía y disponibilidad, órdenes con acuse de recibo, mensajes de texto
   con la patrulla sobre cada novedad, áreas de
-  patrulla, alertas S.O.S. con alarma sonora persistente, bitácora de auditoría.
+  patrulla (dibujadas o por coordenadas, asignadas a una o varias patrullas
+  con orden), ícono del puesto de mando, alertas S.O.S. con alarma sonora persistente, bitácora de auditoría.
 - **App patrullero** (instalable, funciona con mala señal): turno, GPS,
   reportes con foto y verificación de integridad, botón S.O.S., órdenes y
   mensajes de la central con respuesta en el mismo hilo.

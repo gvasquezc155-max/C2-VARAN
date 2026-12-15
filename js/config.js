@@ -8,7 +8,9 @@ window.VARAN_CONFIG = Object.freeze({
     SUPABASE_KEY: 'sb_publishable_AXFlRA7cQxbHRkfvAq7pmw_xoQTL9MT',
     AUTH_EMAIL_DOMAIN: 'varan.local',
     BRAND: 'VARAN C2',
+    // Ubicación del Puesto de Mando: centro inicial de los mapas e ícono en el mapa táctico.
     BASE: Object.freeze({ lat: -33.0245, lng: -71.5518 }),
+    BASE_NOMBRE: 'Puesto de Mando C2',
     TIMEZONE: 'America/Santiago',
     // Geocodificación inversa (dirección aproximada) con Nominatim/OSM.
     // Una sola consulta por novedad; poner en false para desactivarla.
