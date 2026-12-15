@@ -282,6 +282,31 @@ do $$ begin
 end $$;
 reset role;
 
+\echo '9c. Ubicación del Puesto de Mando: solo C2 la cambia, todos la ven'
+set role authenticated; select set_config('request.jwt.claim.sub', :c2, false);
+do $$
+declare v jsonb;
+begin
+  v := fijar_puesto_mando(-33.0101, -71.5502, 'Central Municipal');
+  assert (v->>'lat')::float8 = -33.0101 and v->>'nombre' = 'Central Municipal', 'ubicación fijada';
+  v := fijar_puesto_mando(-33.0202, -71.5603);
+  assert v->>'nombre' = 'Central Municipal' and (v->>'lng')::float8 = -71.5603, 'cambio sin nombre conserva el nombre';
+  assert (select count(*) from puesto_mando) = 1, 'una sola fila';
+  begin perform fijar_puesto_mando(-95, -71); assert false, 'latitud inválida aceptada';
+  exception when raise_exception then null; end;
+  begin insert into puesto_mando (id, lat, lng) values (2, 0, 0); assert false, 'insert directo';
+  exception when insufficient_privilege then null; end;
+  assert (select count(*) from bitacora where tabla = 'puesto_mando') = 2, 'bitácora del puesto de mando';
+end $$;
+reset role;
+set role authenticated; select set_config('request.jwt.claim.sub', :p1, false);
+do $$ begin
+  assert (select nombre from puesto_mando) = 'Central Municipal', 'patrullero ve el puesto de mando';
+  begin perform fijar_puesto_mando(-33, -71, 'x'); assert false, 'patrullero movió el puesto de mando';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
 \echo '10. Borrado lógico, bitácora sin telemetría y limpieza'
 set role authenticated; select set_config('request.jwt.claim.sub', :c2, false);
 do $$

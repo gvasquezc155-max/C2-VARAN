@@ -473,6 +473,35 @@
             <div id="c2-tab-config" role="tabpanel" aria-labelledby="c2-nav-config" hidden class="flex-1 overflow-y-auto p-4 sm:p-6">
                 <div class="max-w-4xl mx-auto space-y-5">
 
+                    <section class="panel border-amber-400/40 p-5 space-y-3" aria-labelledby="h-base">
+                        <div>
+                            <h3 id="h-base" class="text-base font-extrabold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-tower-broadcast text-amber-300" aria-hidden="true"></i> Ubicación del Puesto de Mando
+                            </h3>
+                            <p class="text-sm text-slate-300">Define dónde aparece el ícono «C2» en los mapas de todos los usuarios. Se actualiza en vivo.</p>
+                        </div>
+                        <form id="base-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end" novalidate>
+                            <div class="lg:col-span-2">
+                                <label for="base-nombre" class="field-label">Nombre</label>
+                                <input type="text" id="base-nombre" maxlength="80" class="field" placeholder="Puesto de Mando C2">
+                            </div>
+                            <div>
+                                <label for="base-lat" class="field-label">Latitud</label>
+                                <input type="text" id="base-lat" inputmode="decimal" autocomplete="off" spellcheck="false" class="field font-mono" placeholder="-33.02450" aria-describedby="base-help">
+                            </div>
+                            <div>
+                                <label for="base-lng" class="field-label">Longitud</label>
+                                <input type="text" id="base-lng" inputmode="decimal" autocomplete="off" spellcheck="false" class="field font-mono" placeholder="-71.55180" aria-describedby="base-help">
+                            </div>
+                            <p id="base-help" class="text-xs text-slate-400 sm:col-span-2 lg:col-span-4">Grados decimales; se acepta punto o coma (ej. -33.0245 o -33,0245). También puede pegar «latitud, longitud» en el campo Latitud.</p>
+                            <div class="flex flex-wrap gap-2 justify-end sm:col-span-2 lg:col-span-4">
+                                <button type="button" data-action="base-locate" class="btn-ghost"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i> Usar mi ubicación actual</button>
+                                <button type="button" data-action="base-show" class="btn-ghost"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> Ver en el mapa</button>
+                                <button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Guardar ubicación</button>
+                            </div>
+                        </form>
+                    </section>
+
                     <section class="panel border-blue-500/40 p-5 space-y-4" aria-labelledby="h-perfiles">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div>

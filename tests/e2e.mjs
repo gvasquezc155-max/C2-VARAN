@@ -277,6 +277,33 @@ await test('Mapa táctico muestra el ícono del Puesto de Mando', async () => {
     assert(await c2.locator('#c2-map [title="Puesto de Mando C2"]').count() === 1, 'sin ícono del puesto de mando');
 });
 
+await test('C2 cambia la ubicación del Puesto de Mando con latitud y longitud', async () => {
+    await c2.click('#c2-nav-config');
+    await c2.waitForFunction(() => document.querySelector('#base-lat').value !== '');
+    await c2.fill('#base-lat', '-95');
+    await c2.click('#base-form button[type="submit"]');
+    await c2.waitForFunction(() => document.querySelector('#toast-container').textContent.includes('Latitud inválida'));
+    await c2.fill('#base-nombre', 'Central Municipal');
+    await c2.fill('#base-lat', '-33,0301');   // coma decimal
+    await c2.fill('#base-lng', '-71.5402');
+    await c2.click('#base-form button[type="submit"]');
+    await c2.waitForFunction(() => document.querySelector('#toast-container').textContent.includes('-33.03010, -71.54020'));
+    await c2.screenshot({ path: path.join(ROOT, 'tests/out-base.png') });
+    const row = await c2.evaluate(() => window.__mockDb().puesto_mando[0]);
+    assert(row.lat === -33.0301 && row.lng === -71.5402 && row.nombre === 'Central Municipal', `guardado: ${JSON.stringify(row)}`);
+    await c2.click('#c2-nav-tactica');
+    assert(await c2.locator('#c2-map [title="Central Municipal"]').count() === 1, 'el ícono no tomó el nombre nuevo');
+    // El patrullero lo recibe en vivo
+    await pat.waitForFunction(() => !!document.querySelector('#mobile-mini-map [title="Central Municipal"]'), null, { timeout: 5000 });
+    // "lat, lng" pegado en un solo campo
+    await c2.click('#c2-nav-config');
+    await c2.fill('#base-lat', '-33.0245, -71.5518');
+    await c2.fill('#base-lng', '');
+    await c2.click('#base-form button[type="submit"]');
+    await c2.waitForFunction(() => document.querySelector('#base-lng').value === '-71.551800');
+    await c2.click('#c2-nav-tactica');
+});
+
 await test('Áreas: dibujar, asignar a una patrulla y que le llegue la orden', async () => {
     await c2.click('[data-action="draw-start"]');
     const box = await c2.locator('#c2-map').boundingBox();

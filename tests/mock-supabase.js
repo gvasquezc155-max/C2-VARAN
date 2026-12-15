@@ -13,7 +13,7 @@ const USERS = {
     'alcalde@varan.local': { id: 'u-ej', password: 'clave-segura-1', username: 'alcalde', nombre: 'Alcaldesa Díaz', rol: 'ejecutivo', unidad_asignada: '' },
     'susp@varan.local': { id: 'u-su', password: 'clave-segura-1', username: 'susp', nombre: 'Suspendido', rol: 'patrullero', unidad_asignada: '', activo: false },
 };
-const TABLES = ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'novedades_ocultas', 'bitacora', 'perfiles', 'mensajes_novedad'];
+const TABLES = ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'novedades_ocultas', 'bitacora', 'perfiles', 'mensajes_novedad', 'puesto_mando'];
 
 function load() {
     try { const v = JSON.parse(localStorage.getItem(DBKEY)); if (v) return v; } catch { /* vacío */ }
@@ -40,7 +40,7 @@ function emit(table, eventType, row, old) {
     }
 }
 function diffEmit(prev, next) {
-    for (const t of ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'mensajes_novedad']) {
+    for (const t of ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'mensajes_novedad', 'puesto_mando']) {
         const key = pk(t);
         const a = new Map((prev[t] || []).map((r) => [key(r), r]));
         const b = new Map((next[t] || []).map((r) => [key(r), r]));
@@ -160,6 +160,15 @@ const RPC = {
         const n = db.novedades.find((x) => x.id === a.p_id);
         if (a.p_accion === 'EN_LUGAR') { n.estado_c2 = 'EN_ATENCION'; n.en_lugar_at = n.en_lugar_at || now(); }
         else { n.estado_c2 = 'CERRADA'; n.cerrada_at = now(); }
+    }),
+    fijar_puesto_mando: (a) => commit(() => {
+        exigir(['c2']);
+        if (!(a.p_lat >= -90 && a.p_lat <= 90 && a.p_lng >= -180 && a.p_lng <= 180)) throw err('Coordenadas fuera de rango');
+        db.puesto_mando = db.puesto_mando || [];
+        const prev = db.puesto_mando[0];
+        const row = { id: 1, nombre: (a.p_nombre || '').trim() || prev?.nombre || 'Puesto de Mando C2', lat: a.p_lat, lng: a.p_lng, actualizado_at: now() };
+        db.puesto_mando = [row];
+        return row;
     }),
     asignar_area: (a) => commit(() => {
         exigir(['c2']);

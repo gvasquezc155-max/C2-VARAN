@@ -174,6 +174,8 @@ const state = {
     selectedReportId: null,
     selectedUnitId: null,
     selectedAreaId: null,
+    // Puesto de Mando: tabla puesto_mando si existe; si no, BASE de js/config.js
+    base: { lat: CFG.BASE.lat, lng: CFG.BASE.lng, nombre: CFG.BASE_NOMBRE || 'Puesto de Mando C2' },
     openedOrderId: null,
     selectedCat: 'CONVIVENCIA',
     photo: null,              // { blob, url, sha }
@@ -600,7 +602,7 @@ async function loadAll({ silent = true } = {}) {
     const since24 = new Date(Date.now() - 24 * 3600e3).toISOString();
     const since48 = new Date(Date.now() - 48 * 3600e3).toISOString();
     try {
-        const [uRes, rRes, aRes, oRes, hRes, mRes] = await Promise.all([
+        const [uRes, rRes, aRes, oRes, hRes, mRes, bRes] = await Promise.all([
             sb.from('unidades').select(UNIT_COLS),
             sb.from('novedades').select(REPORT_COLS).is('eliminado_at', null)
                 .or(`estado_c2.neq.CERRADA,creado_at.gte."${since24}"`)
@@ -611,6 +613,7 @@ async function loadAll({ silent = true } = {}) {
             sb.from('novedades_ocultas').select('novedad_id'),
             sb.from('mensajes_novedad').select(MSG_COLS).gte('created_at', since48)
                 .order('created_at', { ascending: true }).limit(1000),
+            sb.from('puesto_mando').select('*').eq('id', 1).maybeSingle(),
         ]);
         for (const res of [uRes, rRes, aRes, oRes]) if (res.error) throw res.error;
 
@@ -624,6 +627,7 @@ async function loadAll({ silent = true } = {}) {
         state.areas = new Map(aRes.data.map((a) => [a.id, normArea(a)]));
         state.orders = new Map(oRes.data.map((o) => [o.id, normOrder(o)]));
         if (!hRes.error) state.ocultas = new Set(hRes.data.map((h) => h.novedad_id));
+        if (!bRes.error && bRes.data) applyBase(bRes.data);
         // Si la migración de mensajes aún no se aplicó, la app sigue funcionando sin ellos.
         if (!mRes.error) {
             const pendMsgs = [...state.mensajes.values()].filter((m) => m.pending);
@@ -671,6 +675,8 @@ function applyChange(table, type, row, old) {
         if (type === 'DELETE') state.orders.delete(old?.id);
         else { const o = normOrder(row); state.orders.set(o.id, o); }
         detectNewOrders(false);
+    } else if (table === 'puesto_mando') {
+        if (type !== 'DELETE') applyBase(row);
     } else if (table === 'mensajes_novedad') {
         if (type === 'DELETE') state.mensajes.delete(old?.id);
         else { const m = normMsg(row); state.mensajes.set(m.id, m); }
@@ -684,7 +690,7 @@ function applyChange(table, type, row, old) {
 function subscribeRealtime() {
     if (state.channel) sb.removeChannel(state.channel);
     const ch = sb.channel('varan-live');
-    for (const table of ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'mensajes_novedad']) {
+    for (const table of ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'mensajes_novedad', 'puesto_mando']) {
         ch.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => applyChange(table, p.eventType, p.new, p.old));
     }
     ch.subscribe((status) => {
@@ -1146,14 +1152,14 @@ function makeTiles(dark) {
 const maps = {
     c2: null, c2Tiles: null, c2Dark: true, units: new Map(), unitSig: new Map(), trails: new Map(),
     reportsLayer: null, reports: new Map(), reportSig: new Map(), areas: new Map(), areaSig: new Map(),
-    heat: null, showHeat: false, showTrails: true, draw: { on: false, points: [], layer: null },
+    heat: null, showHeat: false, showTrails: true, draw: { on: false, points: [], layer: null }, baseMarkers: [],
     mob: null, mobMarker: null, mobAccuracy: null, mobAreas: null, mobFollow: true,
     an: null, anTiles: null, anDark: true, anHeat: null,
 };
 
 function initC2Map() {
     if (maps.c2 || typeof L === 'undefined') return;
-    maps.c2 = L.map('c2-map', { center: [CFG.BASE.lat, CFG.BASE.lng], zoom: 14, preferCanvas: false });
+    maps.c2 = L.map('c2-map', { center: [state.base.lat, state.base.lng], zoom: 14, preferCanvas: false });
     maps.c2Tiles = makeTiles(true).addTo(maps.c2);
     maps.reportsLayer = L.markerClusterGroup({
         maxClusterRadius: 45, showCoverageOnHover: false,
@@ -1165,9 +1171,14 @@ function initC2Map() {
     maps.c2.on('click', (e) => { if (maps.draw.on) addDrawPoint(e.latlng); });
 }
 
-// Ícono del Puesto de Mando (ubicación fija definida en js/config.js)
+// Ícono del Puesto de Mando (tabla puesto_mando, editable por el C2)
+function basePopupHtml() {
+    const b = state.base;
+    return `<div class="text-sm space-y-1.5"><div class="font-extrabold text-white">${esc(b.nombre)}</div>
+        <div class="text-xs font-mono text-slate-300">${b.lat.toFixed(5)}, ${b.lng.toFixed(5)}</div>
+        ${isCommand() ? '<button type="button" data-action="base-edit" class="btn-ghost py-1 text-xs">Cambiar ubicación</button>' : ''}</div>`;
+}
 function addBaseMarker(map) {
-    const nombre = CFG.BASE_NOMBRE || 'Puesto de Mando C2';
     const icon = L.divIcon({
         html: `<div class="flex flex-col items-center">
             <div class="w-10 h-10 rounded-lg bg-amber-400 border-2 border-white shadow-lg flex items-center justify-center"><i class="fa-solid fa-tower-broadcast text-slate-950 text-lg" aria-hidden="true"></i></div>
@@ -1175,9 +1186,86 @@ function addBaseMarker(map) {
         </div>`,
         className: 'bg-transparent border-0', iconSize: [48, 60], iconAnchor: [24, 22],
     });
-    return L.marker([CFG.BASE.lat, CFG.BASE.lng], { icon, title: nombre, keyboard: true, zIndexOffset: 800 })
-        .bindPopup(`<div class="text-sm"><div class="font-extrabold text-white">${esc(nombre)}</div><div class="text-xs font-mono text-slate-300">${CFG.BASE.lat.toFixed(5)}, ${CFG.BASE.lng.toFixed(5)}</div></div>`)
-        .addTo(map);
+    const m = L.marker([state.base.lat, state.base.lng], { icon, title: state.base.nombre, keyboard: true, zIndexOffset: 800 })
+        .bindPopup(basePopupHtml).addTo(map);
+    maps.baseMarkers.push(m);
+    return m;
+}
+function updateBaseMarkers() {
+    for (const m of maps.baseMarkers) {
+        m.setLatLng([state.base.lat, state.base.lng]);
+        m.options.title = state.base.nombre;
+        m.getElement()?.setAttribute('title', state.base.nombre);
+        if (m.isPopupOpen()) m.setPopupContent(basePopupHtml());
+    }
+}
+function applyBase(row) {
+    const lat = num(row?.lat);
+    const lng = num(row?.lng);
+    if (lat === null || lng === null) return;
+    state.base = { lat, lng, nombre: row.nombre || CFG.BASE_NOMBRE || 'Puesto de Mando C2' };
+    updateBaseMarkers();
+    if (state.c2Tab === 'config' && !$('base-form').contains(document.activeElement)) fillBaseForm();
+}
+function fillBaseForm() {
+    $('base-nombre').value = state.base.nombre;
+    $('base-lat').value = state.base.lat.toFixed(6);
+    $('base-lng').value = state.base.lng.toFixed(6);
+}
+// Acepta "-33.0245", "-33,0245" y "lat, lng" pegado en el campo latitud.
+const parseDeg = (v) => { const t = String(v).trim().replace(',', '.'); return t === '' || !/^-?\d+(\.\d+)?$/.test(t) ? null : Number(t); };
+function readBaseForm() {
+    const rawLat = $('base-lat').value.trim();
+    if (!$('base-lng').value.trim()) {
+        const pair = parsePair(rawLat); // "latitud, longitud" pegado en un solo campo
+        if (pair) { $('base-lat').value = pair[0]; $('base-lng').value = pair[1]; }
+    }
+    const lat = parseDeg($('base-lat').value);
+    const lng = parseDeg($('base-lng').value);
+    if (lat === null || lat < -90 || lat > 90) return { error: 'Latitud inválida: use grados decimales entre −90 y 90 (ej. -33.0245).', field: 'base-lat' };
+    if (lng === null || lng < -180 || lng > 180) return { error: 'Longitud inválida: use grados decimales entre −180 y 180 (ej. -71.5518).', field: 'base-lng' };
+    return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)), nombre: $('base-nombre').value.trim().slice(0, 80) };
+}
+async function saveBase(e) {
+    e.preventDefault();
+    const v = readBaseForm();
+    if (v.error) { toast(v.error, 'warning'); $(v.field).focus(); return; }
+    const btn = $('base-form').querySelector('button[type="submit"]');
+    btn.disabled = true;
+    const res = await rpc('fijar_puesto_mando', { p_lat: v.lat, p_lng: v.lng, p_nombre: v.nombre || null });
+    btn.disabled = false;
+    if (!res.ok) return;
+    applyBase(res.data || v);
+    fillBaseForm();
+    toast(`Ubicación del Puesto de Mando actualizada: ${state.base.lat.toFixed(5)}, ${state.base.lng.toFixed(5)}.`, 'success');
+}
+function baseLocate() {
+    if (!('geolocation' in navigator)) { toast('Este navegador no entrega ubicación.', 'warning'); return; }
+    toast('Obteniendo ubicación actual…', 'info');
+    navigator.geolocation.getCurrentPosition((p) => {
+        $('base-lat').value = p.coords.latitude.toFixed(6);
+        $('base-lng').value = p.coords.longitude.toFixed(6);
+        toast(`Ubicación obtenida (±${Math.round(p.coords.accuracy)} m). Revise y pulse «Guardar ubicación».`, 'info');
+    }, (err) => toast(`No se pudo obtener la ubicación: ${err.message}`, 'warning'), { enableHighAccuracy: true, timeout: 15000 });
+}
+function baseShow() {
+    const v = readBaseForm();
+    if (v.error) { toast(v.error, 'warning'); $(v.field).focus(); return; }
+    switchC2Tab('tactica');
+    setTimeout(() => {
+        maps.c2?.setView([v.lat, v.lng], 16);
+        if (maps.draw.layer) {
+            maps.draw.layer.clearLayers();
+            L.circleMarker([v.lat, v.lng], { radius: 10, color: '#F59E0B', weight: 3, fillOpacity: 0.3 }).addTo(maps.draw.layer)
+                .bindTooltip('Ubicación ingresada (sin guardar)', { permanent: true, direction: 'top' });
+            setTimeout(() => { if (!maps.draw.on) maps.draw.layer.clearLayers(); }, 8000);
+        }
+    }, 60);
+}
+function baseEdit() {
+    maps.c2?.closePopup();
+    switchC2Tab('config');
+    setTimeout(() => $('base-lat').focus(), 60);
 }
 
 function unitIconHtml(u) {
@@ -1306,7 +1394,7 @@ function fitC2() {
         ...visibleReports().filter((r) => r.estado_c2 !== 'CERRADA' && r.lat !== null).map((r) => [r.lat, r.lng]),
     ];
     if (pts.length) maps.c2.fitBounds(L.latLngBounds(pts), { padding: [50, 50], maxZoom: 16 });
-    else maps.c2.setView([CFG.BASE.lat, CFG.BASE.lng], 14);
+    else maps.c2.setView([state.base.lat, state.base.lng], 14);
 }
 
 function toggleC2Theme(btn) {
@@ -1384,28 +1472,33 @@ function unitCheckboxes(prefix, selected) {
 const checkedUnits = (boxId) => [...$(boxId).querySelectorAll('input[type="checkbox"]:checked')].map((c) => c.value);
 
 // Coordenadas escritas a mano: "lat, lng" | "lat lng" | "lat; lng" (con coma decimal)
+function parsePair(line) {
+    let parts;
+    const commas = (line.match(/,/g) || []).length;
+    if (line.includes(';')) parts = line.split(';').map((p) => p.trim().replace(',', '.'));
+    else if (commas === 1) parts = line.split(',').map((p) => p.trim());
+    else if (commas === 3) { // "-33,0245, -71,5518"
+        const m = line.match(/^\s*(-?\d+,\d+)\s*,\s*(-?\d+,\d+)\s*$/);
+        parts = m ? [m[1].replace(',', '.'), m[2].replace(',', '.')] : [];
+    } else parts = line.trim().split(/\s+/);
+    parts = parts.filter(Boolean);
+    if (parts.length !== 2 || !parts.every((x) => /^-?\d+(\.\d+)?$/.test(x))) return null;
+    return [Number(parts[0]), Number(parts[1])];
+}
 function parseCoords(text) {
     const points = [];
     const lines = String(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     for (const [i, line] of lines.entries()) {
-        let parts;
-        if (line.includes(';')) parts = line.split(';').map((p) => p.trim().replace(',', '.'));
-        else if ((line.match(/,/g) || []).length === 1) parts = line.split(',').map((p) => p.trim());
-        else if ((line.match(/,/g) || []).length === 3) { // "-33,0245, -71,5518"
-            const m = line.match(/^\s*(-?\d+,\d+)\s*,\s*(-?\d+,\d+)\s*$/);
-            parts = m ? [m[1].replace(',', '.'), m[2].replace(',', '.')] : [];
-        } else parts = line.split(/\s+/);
-        parts = parts.filter(Boolean);
-        const lat = Number(parts[0]);
-        const lng = Number(parts[1]);
-        if (parts.length !== 2 || !Number.isFinite(lat) || !Number.isFinite(lng)) return { points, error: `Línea ${i + 1}: no se reconoce «${line.slice(0, 40)}». Use «latitud, longitud».` };
+        const pair = parsePair(line);
+        const [lat, lng] = pair || [];
+        if (!pair) return { points, error: `Línea ${i + 1}: no se reconoce «${line.slice(0, 40)}». Use «latitud, longitud».` };
         if (lat < -90 || lat > 90) return { points, error: `Línea ${i + 1}: la latitud ${lat} está fuera de rango (−90 a 90).` };
         if (lng < -180 || lng > 180) return { points, error: `Línea ${i + 1}: la longitud ${lng} está fuera de rango (−180 a 180).` };
         points.push([Number(lat.toFixed(6)), Number(lng.toFixed(6))]);
     }
     if (points.length > 200) return { points, error: 'Máximo 200 vértices por área.' };
     if (points.length < 3) return { points, error: `Faltan vértices: hay ${points.length}, se necesitan al menos 3.` };
-    const far = points.find(([la, ln]) => haversine(la, ln, CFG.BASE.lat, CFG.BASE.lng) > 100000);
+    const far = points.find(([la, ln]) => haversine(la, ln, state.base.lat, state.base.lng) > 100000);
     return { points, error: null, warning: far ? `Atención: el punto ${far[0]}, ${far[1]} está a más de 100 km del Puesto de Mando. ¿Invirtió latitud y longitud?` : null };
 }
 let areaCoordsTimer = null;
@@ -1880,7 +1973,7 @@ function renderMobileHUD() {
 
 function initMobileMap() {
     if (maps.mob || typeof L === 'undefined') return;
-    maps.mob = L.map('mobile-mini-map', { center: [CFG.BASE.lat, CFG.BASE.lng], zoom: 15, zoomControl: false, attributionControl: true });
+    maps.mob = L.map('mobile-mini-map', { center: [state.base.lat, state.base.lng], zoom: 15, zoomControl: false, attributionControl: true });
     makeTiles(maps.c2Dark).addTo(maps.mob);
     maps.mobAreas = L.layerGroup().addTo(maps.mob);
     addBaseMarker(maps.mob);
@@ -2484,7 +2577,7 @@ function renderUnitsSummary() {
 
 function initAnalyticsMap() {
     if (maps.an || typeof L === 'undefined') return;
-    maps.an = L.map('analytics-heatmap', { center: [CFG.BASE.lat, CFG.BASE.lng], zoom: 13 });
+    maps.an = L.map('analytics-heatmap', { center: [state.base.lat, state.base.lng], zoom: 13 });
     maps.anTiles = makeTiles(true).addTo(maps.an);
 }
 function updateAnalyticsHeat(points) {
@@ -2502,7 +2595,7 @@ function updateAnalyticsHeat(points) {
 function fitHeat() {
     const pts = (state.an.data?.puntos || []).map((p) => [Number(p[0]), Number(p[1])]);
     if (pts.length) maps.an.fitBounds(L.latLngBounds(pts), { padding: [45, 45], maxZoom: 16 });
-    else maps.an.setView([CFG.BASE.lat, CFG.BASE.lng], 13);
+    else maps.an.setView([state.base.lat, state.base.lng], 13);
 }
 function toggleHeatTheme(btn) {
     maps.anDark = !maps.anDark;
@@ -2713,7 +2806,7 @@ function switchC2Tab(tab) {
         setTimeout(() => { maps.c2?.invalidateSize(); renderC2Map(); }, 60);
     }
     if (tab === 'ordenes') renderC2Ordenes();
-    if (tab === 'config') { loadUsers(); }
+    if (tab === 'config') { loadUsers(); fillBaseForm(); }
     if (tab === 'analitica') {
         initAnalyticsMap();
         chartDefaults();
@@ -2781,6 +2874,9 @@ const ACTIONS = {
     'fit-map': () => fitC2(),
     'draw-start': () => drawStart(),
     'area-coords': () => areaCoordsStart(),
+    'base-locate': () => baseLocate(),
+    'base-show': () => baseShow(),
+    'base-edit': () => baseEdit(),
     'assign-area': (el) => openAreaAssign(el.dataset.id),
     'draw-from-orders': () => { switchC2Tab('tactica'); setTimeout(drawStart, 120); },
     'draw-undo': () => { maps.draw.points.pop(); redrawDraft(); },
@@ -2848,6 +2944,7 @@ $('btn-toggle-password').addEventListener('click', (e) => {
 $('task-form').addEventListener('submit', saveTask);
 $('area-form').addEventListener('submit', saveArea);
 $('area-assign-form').addEventListener('submit', saveAreaAssign);
+$('base-form').addEventListener('submit', saveBase);
 $('area-modal-coords').addEventListener('input', onAreaCoordsInput);
 $('reset-pwd-form').addEventListener('submit', saveResetPwd);
 $('new-user-form').addEventListener('submit', createUser);
