@@ -1541,10 +1541,17 @@ function prefillShiftForm() {
     }
 }
 
+/** Normaliza un ID de unidad: sin tildes, mayúsculas, espacios/guiones bajos → guion. "Móvil 01" → "MOVIL-01". */
+function normUnitId(v) {
+    return String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase()
+        .replace(/[\s_]+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 24);
+}
+
 async function startShift(e) {
     e.preventDefault();
     ensureAudio();
-    const id = $('mob-cfg-id').value.trim().toUpperCase();
+    const id = normUnitId($('mob-cfg-id').value);
+    $('mob-cfg-id').value = id;
     if (!/^[A-Z0-9-]{2,24}$/.test(id)) { toast('ID de patrulla inválido (letras, números y guiones, ej. MOVIL-01).', 'warning'); $('mob-cfg-id').focus(); return; }
     if (!navigator.onLine) { toast('Necesitas conexión para iniciar el turno.', 'warning'); return; }
     const args = {
@@ -2283,7 +2290,7 @@ async function createUser(e) {
         username: $('usr-new-username').value.trim().toLowerCase(),
         password: $('usr-new-password').value,
         rol: $('usr-new-role').value,
-        unidad_asignada: $('usr-new-unidad').value.trim().toUpperCase(),
+        unidad_asignada: normUnitId($('usr-new-unidad').value),
     };
     if (!body.nombre || !/^[a-z0-9._-]{3,32}$/.test(body.username) || body.password.length < 8) {
         toast('Completa nombre, usuario válido y contraseña de al menos 8 caracteres.', 'warning');

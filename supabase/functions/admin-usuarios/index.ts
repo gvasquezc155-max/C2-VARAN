@@ -29,6 +29,11 @@ const EMAIL_DOMAIN = Deno.env.get('AUTH_EMAIL_DOMAIN') ?? 'varan.local';
 const ROLES = ['c2', 'patrullero', 'ejecutivo'] as const;
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 const UNIDAD_RE = /^[A-Z0-9-]{0,24}$/;
+/** "Móvil 01" → "MOVIL-01": sin tildes, mayúsculas, espacios/guiones bajos → guion. */
+function normUnitId(v: unknown): string {
+  return String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase()
+    .replace(/[\s_]+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 24);
+}
 const MIN_PASSWORD = 8;
 
 function cors(origin: string | null): Record<string, string> {
@@ -96,7 +101,7 @@ Deno.serve(async (req) => {
       const nombre = String(body.nombre ?? '').trim().slice(0, 80);
       const password = String(body.password ?? '');
       const rol = String(body.rol ?? '');
-      const unidad = String(body.unidad_asignada ?? '').trim().toUpperCase();
+      const unidad = normUnitId(body.unidad_asignada);
       if (!USERNAME_RE.test(username)) throw new HttpError(400, 'Usuario: 3–32 caracteres (a-z, 0-9, punto, guion)');
       if (!nombre) throw new HttpError(400, 'Falta el nombre');
       if (password.length < MIN_PASSWORD) throw new HttpError(400, `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres`);
