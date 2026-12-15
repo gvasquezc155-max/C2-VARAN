@@ -4,9 +4,9 @@
  * - Supabase y geocodificación: SIEMPRE red (nunca se cachean datos).
  * - Teselas del mapa: caché limitada para zonas ya recorridas.
  */
-const VERSION = 'varan-v10.0.0';
+const VERSION = 'varan-v10.0.1';
 const SHELL = `${VERSION}-shell`;
-const TILES = 'varan-tiles';
+const TILES = 'varan-tiles-osm';
 const MAX_TILES = 600;
 
 const SHELL_FILES = [
@@ -45,7 +45,7 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(req.url);
 
     // Teselas: caché primero, luego red
-    if (url.hostname.endsWith('basemaps.cartocdn.com')) {
+    if (url.hostname === 'tile.openstreetmap.org') {
         event.respondWith((async () => {
             const cache = await caches.open(TILES);
             const hit = await cache.match(req);

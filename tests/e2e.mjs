@@ -59,7 +59,7 @@ await ctx.addInitScript(() => {
 // Red externa bloqueada: teselas con PNG vacío, todo lo demás abortado.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 await ctx.route((url) => !url.href.startsWith(BASE), (route) => {
-    if (route.request().url().includes('basemaps.cartocdn.com')) return route.fulfill({ body: PNG, contentType: 'image/png' });
+    if (route.request().url().includes('tile.openstreetmap.org')) return route.fulfill({ body: PNG, contentType: 'image/png' });
     return route.abort();
 });
 
@@ -309,6 +309,20 @@ await test('Salir cierra la sesión y vuelve al ingreso', async () => {
     await pat.reload();
     await pat.waitForTimeout(300);
     assert(await pat.isHidden('#app-header'), 'sesión restaurada tras salir');
+});
+
+await test('Vista dual a 1280 px: el mapa táctico tiene espacio útil', async () => {
+    const d = await ctx.newPage(); watch(d, 'dual');
+    await d.setViewportSize({ width: 1280, height: 720 });
+    await login(d, 'admin', { dual: true });
+    await d.waitForSelector('#c2-map .leaflet-tile-container', { state: 'attached' });
+    const w = await d.$eval('#c2-map', (e) => e.getBoundingClientRect().width);
+    assert(w >= 400, `mapa de ${Math.round(w)} px`);
+    const overflow = await d.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert(overflow <= 1, `desborde ${overflow}px`);
+    await d.screenshot({ path: path.join(ROOT, 'tests/out-dual.png') });
+    await d.click('[data-action="logout"]');
+    await d.close();
 });
 
 await test('Sin errores de consola ni violaciones de CSP', async () => {

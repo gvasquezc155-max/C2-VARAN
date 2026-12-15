@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://voxgxniqrurxeislkpyp.supabase.co; connect-src 'self' https://voxgxniqrurxeislkpyp.supabase.co wss://voxgxniqrurxeislkpyp.supabase.co https://nominatim.openstreetmap.org; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://voxgxniqrurxeislkpyp.supabase.co; connect-src 'self' https://voxgxniqrurxeislkpyp.supabase.co wss://voxgxniqrurxeislkpyp.supabase.co https://nominatim.openstreetmap.org; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="theme-color" content="#0B1120">
     <meta name="description" content="VARAN C2: comando, control y patrullaje georreferenciado para inspección municipal.">
@@ -135,7 +135,7 @@
     <!-- ===================================================================== -->
     <!-- ESPACIO DE TRABAJO                                                    -->
     <!-- ===================================================================== -->
-    <main id="workspace-main" hidden class="flex-1 flex flex-col xl:flex-row overflow-hidden relative">
+    <main id="workspace-main" hidden class="flex-1 flex flex-col 2xl:flex-row overflow-y-auto 2xl:overflow-hidden relative">
 
         <!-- ================================================================= -->
         <!-- PUESTO DE MANDO C2 / PANEL EJECUTIVO                              -->
@@ -564,7 +564,7 @@
         <!-- ================================================================= -->
         <!-- APP PATRULLERO                                                    -->
         <!-- ================================================================= -->
-        <section id="panel-mobile-view" hidden class="w-full xl:w-[440px] bg-slate-950 flex flex-col shrink-0 overflow-hidden" aria-label="Aplicación del patrullero">
+        <section id="panel-mobile-view" hidden class="w-full 2xl:w-[440px] bg-slate-950 flex flex-col shrink-0 overflow-hidden" aria-label="Aplicación del patrullero">
 
             <div id="mob-assignment-banner" hidden role="alert" class="bg-blue-700 text-white px-3.5 py-3 border-b border-blue-300 shadow-lg">
                 <div class="flex items-start justify-between gap-2">
