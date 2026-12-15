@@ -20,6 +20,9 @@ En el panel de Supabase: **Database → Backups**, o exporta las tablas
 
 **SQL Editor → New query**, pega el contenido de
 `supabase/migrations/20261214000000_varan_v10_seguridad.sql` y ejecútalo.
+Luego haz lo mismo con
+`supabase/migrations/20261215000000_varan_v10_permisos_servicio.sql`, que da
+al rol `service_role` (usado solo por la Edge Function) acceso a las tablas.
 
 Es idempotente (se puede ejecutar de nuevo sin daño) y:
 

@@ -8,14 +8,32 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
-const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
-const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+// Llaves: las heredadas (SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY) o, si el
+// proyecto solo usa las nuevas, los diccionarios JSON SUPABASE_PUBLISHABLE_KEYS /
+// SUPABASE_SECRET_KEYS que Supabase entrega a las funciones.
+function envKey(legacy: string, jsonName: string): string {
+  const v = Deno.env.get(legacy);
+  if (v) return v;
+  try {
+    const dict = JSON.parse(Deno.env.get(jsonName) ?? '{}') as Record<string, string>;
+    return dict.default ?? Object.values(dict)[0] ?? '';
+  } catch {
+    return '';
+  }
+}
+const ANON_KEY = envKey('SUPABASE_ANON_KEY', 'SUPABASE_PUBLISHABLE_KEYS');
+const SERVICE_KEY = envKey('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEYS');
 const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') ?? '';
 const EMAIL_DOMAIN = Deno.env.get('AUTH_EMAIL_DOMAIN') ?? 'varan.local';
 
 const ROLES = ['c2', 'patrullero', 'ejecutivo'] as const;
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 const UNIDAD_RE = /^[A-Z0-9-]{0,24}$/;
+/** "Móvil 01" → "MOVIL-01": sin tildes, mayúsculas, espacios/guiones bajos → guion. */
+function normUnitId(v: unknown): string {
+  return String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase()
+    .replace(/[\s_]+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 24);
+}
 const MIN_PASSWORD = 8;
 
 function cors(origin: string | null): Record<string, string> {
@@ -57,9 +75,14 @@ Deno.serve(async (req) => {
     const { data: who, error: whoErr } = await caller.auth.getUser();
     if (whoErr || !who.user) throw new HttpError(401, 'Sesión inválida');
 
-    const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
-    const { data: me } = await admin.from('perfiles').select('rol, activo').eq('id', who.user.id).single();
+    // El rol se lee con la sesión del propio llamador (misma RPC que usa la app),
+    // así la verificación no depende de la llave de servicio.
+    const { data: me, error: meErr } = await caller.rpc('mi_perfil');
+    if (meErr) throw new HttpError(500, `No se pudo leer el perfil: ${meErr.message}`);
     if (!me || me.rol !== 'c2' || !me.activo) throw new HttpError(403, 'Solo el Puesto de Mando C2 gestiona perfiles');
+
+    if (!SERVICE_KEY) throw new HttpError(500, 'La función no tiene acceso a la llave de servicio del proyecto');
+    const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
     const body = await req.json().catch(() => ({}));
     const accion = String(body.accion ?? '');
@@ -78,14 +101,15 @@ Deno.serve(async (req) => {
       const nombre = String(body.nombre ?? '').trim().slice(0, 80);
       const password = String(body.password ?? '');
       const rol = String(body.rol ?? '');
-      const unidad = String(body.unidad_asignada ?? '').trim().toUpperCase();
+      const unidad = normUnitId(body.unidad_asignada);
       if (!USERNAME_RE.test(username)) throw new HttpError(400, 'Usuario: 3–32 caracteres (a-z, 0-9, punto, guion)');
       if (!nombre) throw new HttpError(400, 'Falta el nombre');
       if (password.length < MIN_PASSWORD) throw new HttpError(400, `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres`);
       if (!ROLES.includes(rol as typeof ROLES[number])) throw new HttpError(400, 'Rol inválido');
       if (!UNIDAD_RE.test(unidad)) throw new HttpError(400, 'Unidad habitual inválida');
 
-      const { data: exists } = await admin.from('perfiles').select('id').eq('username', username).maybeSingle();
+      const { data: exists, error: exErr } = await admin.from('perfiles').select('id').eq('username', username).maybeSingle();
+      if (exErr) throw new HttpError(500, `No se pudo consultar perfiles con la llave de servicio: ${exErr.message}`);
       if (exists) throw new HttpError(409, `El usuario @${username} ya existe`);
 
       const { data: created, error } = await admin.auth.admin.createUser({

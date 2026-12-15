@@ -809,11 +809,11 @@ async function enterWorkspace(perfil, dual) {
         switchC2Tab('analitica');
     } else if (state.mode === 'mobile') {
         c2Panel.hidden = true; mob.hidden = false;
-        mob.classList.remove('xl:w-[440px]');
+        mob.classList.remove('2xl:w-[440px]');
         $('header-role-subtitle').textContent = `App patrullero${who}`;
     } else {
         c2Panel.hidden = false; nav.hidden = false; mob.hidden = false;
-        mob.classList.add('xl:w-[440px]');
+        mob.classList.add('2xl:w-[440px]');
         $('header-role-subtitle').textContent = `Vista dual (C2 + móvil)${who}`;
         switchC2Tab('tactica');
     }
@@ -1086,15 +1086,13 @@ async function attendSos(id) {
 }
 
 // =====================================================================
-// MAPAS (Leaflet + teselas CARTO)
+// MAPAS (Leaflet + teselas OpenStreetMap, sin llave de API)
 // =====================================================================
-const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
-const TILE_URL = {
-    dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    light: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-};
+// El modo noche oscurece las mismas teselas con un filtro CSS (.tiles-dark).
+const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 function makeTiles(dark) {
-    return L.tileLayer(dark ? TILE_URL.dark : TILE_URL.light, { attribution: TILE_ATTR, subdomains: 'abcd', maxZoom: 20 });
+    return L.tileLayer(TILE_URL, { attribution: TILE_ATTR, maxZoom: 19, className: dark ? 'tiles-dark' : '' });
 }
 
 const maps = {
@@ -1543,10 +1541,17 @@ function prefillShiftForm() {
     }
 }
 
+/** Normaliza un ID de unidad: sin tildes, mayúsculas, espacios/guiones bajos → guion. "Móvil 01" → "MOVIL-01". */
+function normUnitId(v) {
+    return String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase()
+        .replace(/[\s_]+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 24);
+}
+
 async function startShift(e) {
     e.preventDefault();
     ensureAudio();
-    const id = $('mob-cfg-id').value.trim().toUpperCase();
+    const id = normUnitId($('mob-cfg-id').value);
+    $('mob-cfg-id').value = id;
     if (!/^[A-Z0-9-]{2,24}$/.test(id)) { toast('ID de patrulla inválido (letras, números y guiones, ej. MOVIL-01).', 'warning'); $('mob-cfg-id').focus(); return; }
     if (!navigator.onLine) { toast('Necesitas conexión para iniciar el turno.', 'warning'); return; }
     const args = {
@@ -2285,7 +2290,7 @@ async function createUser(e) {
         username: $('usr-new-username').value.trim().toLowerCase(),
         password: $('usr-new-password').value,
         rol: $('usr-new-role').value,
-        unidad_asignada: $('usr-new-unidad').value.trim().toUpperCase(),
+        unidad_asignada: normUnitId($('usr-new-unidad').value),
     };
     if (!body.nombre || !/^[a-z0-9._-]{3,32}$/.test(body.username) || body.password.length < 8) {
         toast('Completa nombre, usuario válido y contraseña de al menos 8 caracteres.', 'warning');
