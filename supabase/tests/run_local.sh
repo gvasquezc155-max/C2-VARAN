@@ -18,3 +18,15 @@ echo "Migración aplicada (1ª vez)"
 $PSQL -d varan -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
 echo "Migración aplicada (2ª vez, idempotente)"
 $PSQL -d varan -f "$DIR/01_pruebas_rls.sql"
+
+# Variante de esquema parcial (sin "timestamp", con created_at)
+$PSQL -c 'create database varan_parcial' >/dev/null
+$PSQL -d varan_parcial -f "$DIR/00b_stub_esquema_parcial.sql"
+$PSQL -d varan_parcial -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
+$PSQL -d varan_parcial -f "$DIR/../migrations/20261214000000_varan_v10_seguridad.sql"
+$PSQL -d varan_parcial -c "do \$\$ begin
+  assert (select creado_at from novedades where id = 'NOV-1') = '2026-12-01T22:30:00Z'::timestamptz, 'backfill desde created_at';
+  assert (select creado_at from novedades where id = 'NOV-2') is not null, 'backfill sin fecha';
+  assert (select count(*) from information_schema.columns where table_name = 'unidades' and column_name in ('tipo','dotacion','tarea_tipo')) = 3, 'columnas de unidades';
+end \$\$;"
+echo "Variante de esquema parcial: OK"
