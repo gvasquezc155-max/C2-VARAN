@@ -13,7 +13,7 @@ const USERS = {
     'alcalde@varan.local': { id: 'u-ej', password: 'clave-segura-1', username: 'alcalde', nombre: 'Alcaldesa Díaz', rol: 'ejecutivo', unidad_asignada: '' },
     'susp@varan.local': { id: 'u-su', password: 'clave-segura-1', username: 'susp', nombre: 'Suspendido', rol: 'patrullero', unidad_asignada: '', activo: false },
 };
-const TABLES = ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'novedades_ocultas', 'bitacora', 'perfiles'];
+const TABLES = ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'novedades_ocultas', 'bitacora', 'perfiles', 'mensajes_novedad'];
 
 function load() {
     try { const v = JSON.parse(localStorage.getItem(DBKEY)); if (v) return v; } catch { /* vacío */ }
@@ -40,7 +40,7 @@ function emit(table, eventType, row, old) {
     }
 }
 function diffEmit(prev, next) {
-    for (const t of ['unidades', 'novedades', 'areas_patrulla', 'ordenes']) {
+    for (const t of ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'mensajes_novedad']) {
         const key = pk(t);
         const a = new Map((prev[t] || []).map((r) => [key(r), r]));
         const b = new Map((next[t] || []).map((r) => [key(r), r]));
@@ -161,6 +161,25 @@ const RPC = {
         if (a.p_accion === 'EN_LUGAR') { n.estado_c2 = 'EN_ATENCION'; n.en_lugar_at = n.en_lugar_at || now(); }
         else { n.estado_c2 = 'CERRADA'; n.cerrada_at = now(); }
     }),
+    enviar_mensaje_novedad: (a) => commit(() => {
+        const p = exigir(['c2', 'patrullero']);
+        db.mensajes_novedad = db.mensajes_novedad || [];
+        const texto = String(a.p_texto || '').trim().slice(0, 500);
+        if (!texto) throw err('El mensaje está vacío');
+        const n = db.novedades.find((x) => x.id === a.p_novedad && !x.eliminado_at);
+        const u = miUnidad();
+        const visible = n && (p.rol === 'c2' || n.creado_por === uid() || (u && (n.unidad_id === u.id || n.unidad_asignada === u.id)));
+        if (!visible) throw err('Novedad no encontrada o sin acceso', '42501');
+        const prev = a.p_id && db.mensajes_novedad.find((m) => m.id === a.p_id);
+        if (prev) return prev;
+        const m = { id: a.p_id || crypto.randomUUID(), novedad_id: n.id, autor_id: uid(), autor_rol: p.rol, autor_nombre: p.nombre, texto, created_at: now(), leido_at: null };
+        db.mensajes_novedad.push(m);
+        return m;
+    }),
+    marcar_mensajes_leidos: (a) => commit(() => {
+        const p = exigir(['c2', 'patrullero']);
+        (db.mensajes_novedad || []).forEach((m) => { if (m.novedad_id === a.p_novedad && !m.leido_at && m.autor_rol !== p.rol) m.leido_at = now(); });
+    }),
     cerrar_novedad_c2: (a) => commit(() => { exigir(['c2']); const n = db.novedades.find((x) => x.id === a.p_id); n.estado_c2 = a.p_estado; if (a.p_estado === 'CERRADA') n.cerrada_at = now(); }),
     eliminar_novedad: (a) => commit(() => { exigir(['c2']); const n = db.novedades.find((x) => x.id === a.p_id); n.eliminado_at = now(); }),
     limpiar_operacion: (a) => commit(() => {
@@ -214,6 +233,7 @@ class Query {
     or() { return this; }
     limit(n) { this.lim = n; return this; }
     eq(c, v) { this.filters.push((r) => r[c] === v); return this; }
+    gte(c, v) { this.filters.push((r) => (r[c] ?? '') >= v); return this; }
     is(c, v) { this.filters.push((r) => (r[c] ?? null) === v); return this; }
     maybeSingle() { this.single = true; return this; }
     insert(row) { this.op = 'insert'; this.row = row; return this; }

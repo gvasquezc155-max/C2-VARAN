@@ -141,6 +141,64 @@ do $$ begin
            and estado = 'EMITIDA') = 0, 'sin órdenes colgando';
 end $$;
 
+\echo '7b. Mensajes de texto C2 ↔ patrulla sobre una novedad'
+set role authenticated; select set_config('request.jwt.claim.sub', :c2, false);
+do $$
+declare v jsonb;
+begin
+  v := enviar_mensaje_novedad('11111111-1111-4111-8111-111111111111', '  Confirme la dirección exacta  ');
+  assert v->>'autor_rol' = 'c2' and v->>'texto' = 'Confirme la dirección exacta', 'mensaje C2';
+  assert v->>'autor_nombre' = 'Comandante', 'nombre del autor';
+  begin perform enviar_mensaje_novedad('11111111-1111-4111-8111-111111111111', '   '); assert false, 'mensaje vacío aceptado';
+  exception when raise_exception then null; end;
+  begin perform enviar_mensaje_novedad('no-existe', 'hola'); assert false, 'novedad inexistente aceptada';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role authenticated; select set_config('request.jwt.claim.sub', :p2, false);
+do $$
+declare v jsonb;
+begin
+  -- p2 tiene la novedad despachada a su unidad (MOVIL-03)
+  assert (select count(*) from mensajes_novedad) = 1, 'p2 no ve el mensaje de su novedad';
+  v := enviar_mensaje_novedad('11111111-1111-4111-8111-111111111111', 'Recibido, voy en camino',
+                              '55555555-5555-4555-8555-555555555555');
+  assert v->>'autor_rol' = 'patrullero', 'respuesta de patrulla';
+  -- Reintento de la cola sin conexión: no duplica
+  perform enviar_mensaje_novedad('11111111-1111-4111-8111-111111111111', 'Recibido, voy en camino',
+                                 '55555555-5555-4555-8555-555555555555');
+  assert (select count(*) from mensajes_novedad where autor_rol = 'patrullero') = 1, 'reintento duplicó el mensaje';
+  perform marcar_mensajes_leidos('11111111-1111-4111-8111-111111111111');
+  assert (select leido_at from mensajes_novedad where autor_rol = 'c2') is not null, 'leído por patrulla';
+  assert (select leido_at from mensajes_novedad where autor_rol = 'patrullero') is null, 'no marca sus propios mensajes';
+  begin insert into mensajes_novedad (novedad_id, autor_rol, texto) values ('11111111-1111-4111-8111-111111111111', 'c2', 'falso');
+        assert false, 'insert directo en mensajes';
+  exception when insufficient_privilege then null; end;
+  begin perform enviar_mensaje_novedad('22222222-2222-4222-8222-222222222222', 'ajena'); assert false, 'p2 escribió en novedad ajena';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role authenticated; select set_config('request.jwt.claim.sub', :p1, false);
+do $$ begin
+  -- p1 creó la novedad: ve el hilo completo
+  assert (select count(*) from mensajes_novedad) = 2, 'creador no ve el hilo';
+end $$;
+reset role;
+set role authenticated; select set_config('request.jwt.claim.sub', :ej, false);
+do $$ begin
+  assert (select count(*) from mensajes_novedad) = 2, 'ejecutivo no ve mensajes';
+  begin perform enviar_mensaje_novedad('11111111-1111-4111-8111-111111111111', 'x'); assert false, 'ejecutivo envió mensaje';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role authenticated; select set_config('request.jwt.claim.sub', :c2, false);
+do $$ begin
+  perform marcar_mensajes_leidos('11111111-1111-4111-8111-111111111111');
+  assert (select leido_at from mensajes_novedad where autor_rol = 'patrullero') is not null, 'leído por C2';
+  assert (select count(*) from bitacora where tabla = 'mensajes_novedad' and accion = 'INSERT') = 2, 'bitácora de mensajes';
+end $$;
+reset role;
+
 \echo '8. Ejecutivo: solo lectura y estadísticas'
 set role authenticated; select set_config('request.jwt.claim.sub', :ej, false);
 do $$

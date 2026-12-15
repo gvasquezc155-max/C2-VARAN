@@ -70,6 +70,7 @@ const GPS_SEND_M = 20;
 const REPORT_COLS = 'id,folio,unidad_id,operador,categoria,subtipo,descripcion,criticidad,lat,lng,creado_at,estado_c2,unidad_asignada,foto_path,foto_sha256,direccion,gps_precision,asignada_at,en_lugar_at,cerrada_at,atendido_at,eliminado_at';
 const UNIT_COLS = 'id,operador,tipo,dotacion,estado,lat,lng,velocidad,tarea_tipo,tarea_detalle,last_seen,gps_precision,rumbo,usuario_id';
 const ORDER_COLS = 'id,unidad_id,tipo,detalle,novedad_id,estado,emitida_at,leida_at,cumplida_at,cancelada_at';
+const MSG_COLS = 'id,novedad_id,autor_id,autor_rol,autor_nombre,texto,created_at,leido_at';
 
 // =====================================================================
 // UTILIDADES
@@ -181,6 +182,10 @@ const state = {
     muted: false,
     knownSos: new Set(),
     knownOrders: new Set(),
+    mensajes: new Map(),      // id → mensaje (texto libre C2 ↔ patrulla sobre una novedad)
+    knownMsgs: new Set(),
+    chatNovedadId: null,      // hilo abierto en el celular
+    bannerNovedadId: null,    // el aviso superior del celular muestra un mensaje (no una orden)
     pendingUserReset: null,
     an: { preset: '30d', data: null, loading: false },
     timers: [],
@@ -462,7 +467,9 @@ async function flushOutbox() {
                 }
                 op.error = errMsg(e);
                 await outbox.put(op);
-                toast(`No se pudo enviar (${op.kind === 'sos' ? 'S.O.S.' : 'novedad'}): ${op.error}`, 'error');
+                const isMsg = op.kind === 'rpc' && op.payload.fn === 'enviar_mensaje_novedad';
+                if (isMsg) { state.mensajes.delete(op.payload.args.p_id); scheduleRender(); }
+                toast(`No se pudo enviar (${op.kind === 'sos' ? 'S.O.S.' : isMsg ? 'mensaje' : 'novedad'}): ${op.error}`, 'error');
                 if (op.kind === 'sos') renderMobileSosStatus();
             }
         }
@@ -481,6 +488,9 @@ function onOpSent(op) {
     } else if (op.kind === 'sos') {
         renderMobileSosStatus();
         refetchReport(op.payload.p_id);
+    } else if (op.kind === 'rpc' && op.payload.fn === 'enviar_mensaje_novedad') {
+        const m = state.mensajes.get(op.payload.args.p_id);
+        if (m) m.pending = false;
     }
     scheduleRender();
 }
@@ -558,6 +568,12 @@ function normArea(a) {
     coords = Array.isArray(coords) ? coords.filter((p) => Array.isArray(p) && num(p[0]) !== null && num(p[1]) !== null) : [];
     return { id: a.id, nombre: a.nombre || 'Sector', color: safeColor(a.color), unidad_asignada: a.unidad_asignada || '', coords };
 }
+function normMsg(m) {
+    return {
+        id: m.id, novedad_id: m.novedad_id, autor_id: m.autor_id || null, autor_rol: m.autor_rol === 'c2' ? 'c2' : 'patrullero',
+        autor_nombre: m.autor_nombre || '', texto: m.texto || '', created_at: m.created_at, leido_at: m.leido_at || null,
+    };
+}
 function normOrder(o) {
     return {
         id: o.id, unidad_id: o.unidad_id, tipo: o.tipo || 'Orden', detalle: o.detalle || '', novedad_id: o.novedad_id || null,
@@ -580,7 +596,7 @@ async function loadAll({ silent = true } = {}) {
     const since24 = new Date(Date.now() - 24 * 3600e3).toISOString();
     const since48 = new Date(Date.now() - 48 * 3600e3).toISOString();
     try {
-        const [uRes, rRes, aRes, oRes, hRes] = await Promise.all([
+        const [uRes, rRes, aRes, oRes, hRes, mRes] = await Promise.all([
             sb.from('unidades').select(UNIT_COLS),
             sb.from('novedades').select(REPORT_COLS).is('eliminado_at', null)
                 .or(`estado_c2.neq.CERRADA,creado_at.gte."${since24}"`)
@@ -589,6 +605,8 @@ async function loadAll({ silent = true } = {}) {
             sb.from('ordenes').select(ORDER_COLS).or(`estado.eq.EMITIDA,emitida_at.gte."${since48}"`)
                 .order('emitida_at', { ascending: false }).limit(300),
             sb.from('novedades_ocultas').select('novedad_id'),
+            sb.from('mensajes_novedad').select(MSG_COLS).gte('created_at', since48)
+                .order('created_at', { ascending: true }).limit(1000),
         ]);
         for (const res of [uRes, rRes, aRes, oRes]) if (res.error) throw res.error;
 
@@ -602,10 +620,17 @@ async function loadAll({ silent = true } = {}) {
         state.areas = new Map(aRes.data.map((a) => [a.id, normArea(a)]));
         state.orders = new Map(oRes.data.map((o) => [o.id, normOrder(o)]));
         if (!hRes.error) state.ocultas = new Set(hRes.data.map((h) => h.novedad_id));
+        // Si la migración de mensajes aún no se aplicó, la app sigue funcionando sin ellos.
+        if (!mRes.error) {
+            const pendMsgs = [...state.mensajes.values()].filter((m) => m.pending);
+            state.mensajes = new Map(mRes.data.map((m) => [m.id, normMsg(m)]));
+            pendMsgs.forEach((m) => { if (!state.mensajes.has(m.id)) state.mensajes.set(m.id, m); });
+        }
 
         resolveMyUnit();
         state.lastSyncAt = Date.now();
         detectNewOrders(true);
+        detectNewMessages(true);
         scheduleRender();
         if (!silent) toast('Datos sincronizados.', 'info');
     } catch (e) {
@@ -642,6 +667,10 @@ function applyChange(table, type, row, old) {
         if (type === 'DELETE') state.orders.delete(old?.id);
         else { const o = normOrder(row); state.orders.set(o.id, o); }
         detectNewOrders(false);
+    } else if (table === 'mensajes_novedad') {
+        if (type === 'DELETE') state.mensajes.delete(old?.id);
+        else { const m = normMsg(row); state.mensajes.set(m.id, m); }
+        detectNewMessages(false);
     }
     state.lastSyncAt = Date.now();
     scheduleRender();
@@ -651,7 +680,7 @@ function applyChange(table, type, row, old) {
 function subscribeRealtime() {
     if (state.channel) sb.removeChannel(state.channel);
     const ch = sb.channel('varan-live');
-    for (const table of ['unidades', 'novedades', 'areas_patrulla', 'ordenes']) {
+    for (const table of ['unidades', 'novedades', 'areas_patrulla', 'ordenes', 'mensajes_novedad']) {
         ch.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => applyChange(table, p.eventType, p.new, p.old));
     }
     ch.subscribe((status) => {
@@ -872,6 +901,7 @@ function renderAll() {
         renderMobileOrdenes();
         renderMobileMap();
         renderMobileSosStatus();
+        if (state.chatNovedadId && !$('mob-chat-modal').hidden) renderMobileChat();
     }
 }
 
@@ -976,6 +1006,9 @@ function renderC2Reports() {
         const c = cat(r.categoria);
         const st = estadoRep(r.estado_c2);
         const sosOpen = r.categoria === 'SOS' && r.estado_c2 !== 'CERRADA';
+        const nMsg = msgsFor(r.id).length;
+        const nNew = unreadFrom(r.id, 'patrullero');
+        const msgChip = nMsg ? `<span class="chip shrink-0 ${nNew ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}" title="Mensajes con la patrulla"><i class="fa-solid fa-comment" aria-hidden="true"></i>${nNew ? `${nNew} nuevo${nNew > 1 ? 's' : ''}` : nMsg}<span class="sr-only"> mensajes</span></span>` : '';
         return `
         <li class="p-3 rounded-xl border ${sosOpen ? 'bg-red-950/60 border-red-500' : 'bg-tactical-card border-tactical-border'} space-y-1.5">
             <div class="flex items-center justify-between gap-1">
@@ -991,6 +1024,7 @@ function renderC2Reports() {
             </div>
             <div class="flex items-center gap-1.5 pt-1">
                 <button type="button" data-action="open-report" data-id="${esc(r.id)}" class="btn flex-1 py-1 text-xs bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/50 text-blue-100">Abrir / Despachar</button>
+                ${msgChip}
                 ${r.unidad_asignada ? `<button type="button" data-action="cancel-dispatch" data-id="${esc(r.id)}" class="btn-warn btn-icon py-1 text-xs" aria-label="Cancelar despacho"><i class="fa-solid fa-ban" aria-hidden="true"></i></button>` : ''}
             </div>
         </li>`;
@@ -1438,6 +1472,10 @@ function renderReportModal(first = false) {
             `<option value="${esc(u.id)}" ${r.unidad_asignada === u.id ? 'selected' : ''}>${esc(u.id)} (${esc(u.operador)})</option>`).join('');
         if (!first && current && !r.unidad_asignada) sel.value = current;
         document.querySelectorAll('[data-action="modal-status"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.status === r.estado_c2)));
+
+        if (first) $('modal-rep-chat').dataset.sig = '';
+        renderChatList($('modal-rep-chat'), msgsFor(r.id), 'c2');
+        if (unreadFrom(r.id, 'patrullero')) markMsgsRead(r.id, 'patrullero');
     }
     if (first) loadEvidence(r);
 }
@@ -1906,6 +1944,8 @@ function detectNewOrders(initial) {
         if (state.knownOrders.has(o.id)) continue;
         state.knownOrders.add(o.id);
         if (o.estado === 'EMITIDA' && !o.leida_at) {
+            state.bannerNovedadId = null;
+            $('mob-banner-open').textContent = 'Ver orden';
             $('mob-banner-title').textContent = `Nueva orden: ${o.tipo}`;
             $('mob-banner-text').textContent = o.detalle || 'Revisar indicaciones de Central C2.';
             $('mob-assignment-banner').hidden = false;
@@ -1931,7 +1971,8 @@ function renderMobileOrdenes() {
         : '<li>Sin áreas específicas asignadas.</li>';
 
     const orders = myOrders();
-    const unread = orders.filter((o) => o.estado === 'EMITIDA' && !o.leida_at).length;
+    const unread = orders.filter((o) => o.estado === 'EMITIDA' && !o.leida_at).length
+        + [...state.mensajes.values()].filter((m) => m.autor_rol === 'c2' && !m.leido_at && isMyReport(state.reports.get(m.novedad_id))).length;
     $('mob-orders-badge').hidden = !unread;
     $('mob-orders-badge').textContent = unread;
     $('mob-received-orders-count').textContent = orders.length;
@@ -1954,13 +1995,19 @@ function renderMobileOrdenes() {
         const c = cat(r.categoria);
         const st = estadoRep(r.estado_c2);
         const assignedToMe = r.unidad_asignada === state.myUnitId;
-        return `<li class="p-3 rounded-xl bg-tactical-panel border border-tactical-border space-y-1.5 text-sm">
+        const thread = msgsFor(r.id);
+        const nNew = unreadFrom(r.id, 'c2');
+        const lastC2 = [...thread].reverse().find((m) => m.autor_rol === 'c2');
+        const chatBtnText = nNew ? `${nNew} mensaje${nNew > 1 ? 's' : ''} nuevo${nNew > 1 ? 's' : ''} de C2` : thread.length ? `Mensajes (${thread.length})` : 'Escribir a C2';
+        return `<li class="p-3 rounded-xl bg-tactical-panel border ${nNew ? 'border-amber-400' : 'border-tactical-border'} space-y-1.5 text-sm">
             <div class="flex items-center justify-between">
                 <span class="chip uppercase ${c.badge}">${esc(c.label)}</span>
                 <span class="text-xs font-mono ${st.text}">${r.pending ? '⏳ Pendiente de envío' : esc(st.label)}</span>
             </div>
             <p class="text-slate-100">${esc(r.descripcion || r.subtipo)}</p>
             ${assignedToMe ? '<p class="text-xs text-blue-200 font-bold">Despachada a tu unidad</p>' : ''}
+            ${lastC2 ? `<p class="text-sm border rounded-lg px-2 py-1.5 break-words ${nNew ? 'text-amber-50 bg-amber-950/50 border-amber-500/60' : 'text-blue-50 bg-blue-950/40 border-blue-500/40'}"><i class="fa-solid fa-comment-dots mr-1" aria-hidden="true"></i><strong>C2:</strong> ${esc(lastC2.texto)}</p>` : ''}
+            ${!r.pending ? `<button type="button" data-action="mob-open-chat" data-id="${esc(r.id)}" class="btn w-full min-h-[44px] ${nNew ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-100 border border-slate-600'}"><i class="fa-solid fa-comments" aria-hidden="true"></i> ${chatBtnText}</button>` : ''}
             ${r.estado_c2 !== 'CERRADA' && !r.pending && r.categoria !== 'SOS' ? `<div class="flex items-center gap-1.5 pt-1">
                 <button type="button" data-action="mob-report-action" data-id="${esc(r.id)}" data-op="EN_LUGAR" class="btn flex-1 min-h-[44px] bg-blue-600/25 text-blue-100 border border-blue-500/50">En lugar</button>
                 <button type="button" data-action="mob-report-action" data-id="${esc(r.id)}" data-op="FINALIZAR" class="btn-success flex-1 min-h-[44px]">Finalizar</button>
@@ -1994,6 +2041,131 @@ async function mobileReportAction(id, op) {
     scheduleRender();
     await enqueue('rpc', { fn: 'actualizar_novedad_terreno', args: { p_id: id, p_accion: op } });
     toast(op === 'FINALIZAR' ? 'Procedimiento finalizado.' : 'Llegada al lugar registrada.', 'success');
+}
+
+// =====================================================================
+// MENSAJES DE TEXTO C2 ↔ PATRULLA SOBRE UNA NOVEDAD
+// =====================================================================
+const msgsFor = (novId) => [...state.mensajes.values()].filter((m) => m.novedad_id === novId)
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+const unreadFrom = (novId, rol) => [...state.mensajes.values()]
+    .filter((m) => m.novedad_id === novId && m.autor_rol === rol && !m.leido_at && !m.pending).length;
+function isMyReport(r) {
+    if (!r) return false;
+    if (state.mode === 'mobile') return true; // RLS ya limita al patrullero a sus novedades
+    return !!state.myUnitId && (r.unidad_id === state.myUnitId || r.unidad_asignada === state.myUnitId);
+}
+
+function renderChatList(el, list, mineRol) {
+    const sig = list.map((m) => `${m.id}:${m.leido_at ? 1 : 0}:${m.pending ? 1 : 0}`).join(',');
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    el.innerHTML = list.length ? list.map((m) => {
+        const mine = m.autor_rol === mineRol;
+        const who = m.autor_rol === 'c2' ? 'Central C2' : 'Patrulla';
+        const st = m.pending ? ' · ⏳ enviando' : mine && m.leido_at ? ' · ✓ leído' : '';
+        return `<li class="flex ${mine ? 'justify-end' : 'justify-start'}">
+            <div class="max-w-[85%] rounded-xl px-3 py-2 text-sm ${mine ? 'bg-blue-700 text-white' : 'bg-slate-800 text-slate-100 border border-slate-600'}">
+                <div class="text-xs font-mono ${mine ? 'text-blue-100' : 'text-slate-300'}">${esc(who)}${m.autor_nombre ? ' · ' + esc(m.autor_nombre) : ''} · ${esc(time(m.created_at))}${st}</div>
+                <p class="whitespace-pre-wrap break-words">${esc(m.texto)}</p>
+            </div>
+        </li>`;
+    }).join('') : '<li class="text-sm text-slate-300 text-center py-2">Sin mensajes todavía.</li>';
+    el.scrollTop = el.scrollHeight;
+}
+
+async function markMsgsRead(novId, fromRol) {
+    const unread = [...state.mensajes.values()].filter((m) => m.novedad_id === novId && m.autor_rol === fromRol && !m.leido_at && !m.pending);
+    if (!unread.length) return;
+    const ts = new Date().toISOString();
+    unread.forEach((m) => { m.leido_at = ts; });
+    scheduleRender();
+    if (fromRol === 'c2') await enqueue('rpc', { fn: 'marcar_mensajes_leidos', args: { p_novedad: novId } });
+    else await sb.rpc('marcar_mensajes_leidos', { p_novedad: novId });
+}
+
+function detectNewMessages(initial) {
+    const me = state.session?.user?.id;
+    for (const m of state.mensajes.values()) {
+        if (state.knownMsgs.has(m.id)) continue;
+        state.knownMsgs.add(m.id);
+        if (initial || m.leido_at || m.pending || (me && m.autor_id === me)) continue;
+        if (Date.now() - new Date(m.created_at).getTime() > 10 * 60e3) continue;
+        const r = state.reports.get(m.novedad_id);
+        if (m.autor_rol === 'c2' && isMobVisible() && isMyReport(r)) {
+            if (state.chatNovedadId === m.novedad_id) { tone(false); continue; } // ya está leyendo el hilo
+            state.bannerNovedadId = m.novedad_id;
+            $('mob-banner-title').textContent = 'Mensaje de Central C2';
+            $('mob-banner-text').textContent = m.texto;
+            $('mob-banner-open').textContent = 'Ver mensaje';
+            $('mob-assignment-banner').hidden = false;
+            tone(false);
+            if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+            announce(`Mensaje de Central C2: ${m.texto}`);
+        } else if (m.autor_rol === 'patrullero' && isCommand()) {
+            if (state.selectedReportId === m.novedad_id && !$('c2-report-modal').hidden) { tone(false); continue; }
+            tone(false);
+            toast(`Mensaje de ${r?.unidad_id || 'patrulla'}: ${m.texto}`, 'info');
+        }
+    }
+}
+
+async function sendC2Message(e) {
+    e.preventDefault();
+    const id = state.selectedReportId;
+    const inp = $('modal-rep-chat-input');
+    const texto = inp.value.trim();
+    if (!id || !texto) { inp.focus(); return; }
+    const btn = $('modal-rep-chat-form').querySelector('button[type="submit"]');
+    btn.disabled = true;
+    const res = await rpc('enviar_mensaje_novedad', { p_novedad: id, p_texto: texto, p_id: uuid() });
+    btn.disabled = false;
+    if (!res.ok) return;
+    if (res.data) { const m = normMsg(res.data); state.mensajes.set(m.id, m); state.knownMsgs.add(m.id); }
+    inp.value = '';
+    scheduleRender();
+    toast('Mensaje enviado a la patrulla.', 'success');
+}
+
+function openMobileChat(id) {
+    const r = state.reports.get(id);
+    $('mob-assignment-banner').hidden = true;
+    state.bannerNovedadId = null;
+    if (!r) { switchMobileTab('ordenes'); return; }
+    state.chatNovedadId = id;
+    $('mob-chat-title').textContent = `${cat(r.categoria).label} · ${r.subtipo || r.descripcion || ''}`;
+    $('mob-chat-list').dataset.sig = '';
+    openModal('mob-chat-modal', () => { state.chatNovedadId = null; });
+    renderMobileChat();
+}
+function renderMobileChat() {
+    const id = state.chatNovedadId;
+    if (!id) return;
+    renderChatList($('mob-chat-list'), msgsFor(id), state.perfil?.rol === 'c2' ? 'c2' : 'patrullero');
+    if (unreadFrom(id, 'c2')) markMsgsRead(id, 'c2');
+}
+async function sendMobileMessage(e) {
+    e.preventDefault();
+    const id = state.chatNovedadId;
+    const inp = $('mob-chat-input');
+    const texto = inp.value.trim().slice(0, 500);
+    if (!id || !texto) { inp.focus(); return; }
+    const mid = uuid();
+    // Se muestra al instante; el servidor lo confirma por tiempo real. La cola
+    // reintenta sin conexión y p_id evita duplicados.
+    state.mensajes.set(mid, {
+        id: mid, novedad_id: id, autor_id: state.session.user.id, autor_rol: state.perfil?.rol === 'c2' ? 'c2' : 'patrullero',
+        autor_nombre: state.perfil?.nombre || '', texto, created_at: new Date().toISOString(), leido_at: null, pending: true,
+    });
+    state.knownMsgs.add(mid);
+    inp.value = '';
+    scheduleRender();
+    await enqueue('rpc', { fn: 'enviar_mensaje_novedad', args: { p_novedad: id, p_texto: texto, p_id: mid } });
+    if (navigator.onLine) toast('Mensaje enviado a Central C2.', 'success');
+    else toast('Sin conexión: el mensaje se enviará al volver la red.', 'warning');
+}
+function submitOnEnter(e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); }
 }
 
 // =====================================================================
@@ -2500,9 +2672,12 @@ const ACTIONS = {
     'mob-clear-photo': () => clearPhoto(),
     'mob-center-map': () => { maps.mobFollow = true; renderMobileMap(); const f = state.lastFix; if (f && maps.mob) maps.mob.setView([f.lat, f.lng], 16); },
     'mob-stop-gps': () => stopGPS(true),
-    'mob-open-latest-order': () => openMobileOrder(myOrders().find((o) => o.estado === 'EMITIDA' && !o.leida_at)?.id || myOrders()[0]?.id),
+    'mob-open-latest-order': () => (state.bannerNovedadId
+        ? openMobileChat(state.bannerNovedadId)
+        : openMobileOrder(myOrders().find((o) => o.estado === 'EMITIDA' && !o.leida_at)?.id || myOrders()[0]?.id)),
+    'mob-open-chat': (el) => openMobileChat(el.dataset.id),
     'mob-open-order': (el) => openMobileOrder(el.dataset.id),
-    'mob-dismiss-alert': () => { $('mob-assignment-banner').hidden = true; },
+    'mob-dismiss-alert': () => { $('mob-assignment-banner').hidden = true; state.bannerNovedadId = null; },
     'mob-ack-order': () => ackOrder(),
     'mob-report-action': (el) => mobileReportAction(el.dataset.id, el.dataset.op),
     'outbox-click': () => onOutboxClick(),
@@ -2530,6 +2705,9 @@ $('reset-pwd-form').addEventListener('submit', saveResetPwd);
 $('new-user-form').addEventListener('submit', createUser);
 $('mob-shift-form').addEventListener('submit', startShift);
 $('mob-report-form').addEventListener('submit', submitReport);
+$('modal-rep-chat-form').addEventListener('submit', sendC2Message);
+$('mob-chat-form').addEventListener('submit', sendMobileMessage);
+$('modal-rep-chat-input').addEventListener('keydown', submitOnEnter);
 $('mob-cfg-estado').addEventListener('change', () => { if (myUnit()) changeMobileStatus(); });
 $('mob-photo-input').addEventListener('change', onPhotoSelected);
 $('an-date-from').addEventListener('change', onCustomRange);
